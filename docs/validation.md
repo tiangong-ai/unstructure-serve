@@ -103,6 +103,8 @@ MINERU_RUN_API_PDFS=1 MINERU_RUN_BATCH_PDFS=1 \
 
 ## 运行设施验收
 
+在有 Node.js 22 或更高版本的环境运行 `python -m pytest -q tests/test_mineru_deployment.py tests/test_handoff_recovery_deployment.py`。解析池用临时模板、临时配置和模拟 PM2 验证 app4、workers4 的进程选择、节点名、线程数与越界拒绝。实际部署后还要核对共享解析槽、PM2 进程和两种优先级的任务回执。
+
 | 检查 | 可以确认什么 | 不能据此确认什么 |
 | --- | --- | --- |
 | PM2 online | 启动命令或进程存活 | 模型已加载、队列有人正确消费 |

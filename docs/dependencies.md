@@ -12,8 +12,8 @@ checkPaths:
   - uv.lock
   - .python-version
   - deploy/mineru-vllm/Dockerfile
-lastReviewedAt: 2026-11-17
-lastReviewedCommit: 843b472ec979b2dd05cc233d6019d3536af6715d
+lastReviewedAt: 2026-12-19
+lastReviewedCommit: 2200a572eae632efc8949f54bf7512fd133244cb
 ---
 
 # 依赖与 Python 维护

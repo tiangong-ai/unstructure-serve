@@ -9,13 +9,35 @@ const files = [
   'ecosystem.two_stage.flower.json', 'ecosystem.celery.flower.json',
   'ecosystem.vision_health.json', 'ecosystem.handoff_recovery.json',
 ];
-module.exports = { apps: files.flatMap(file => {
-  const apps = JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8')).apps;
-  return apps.map(app => ({
+let apps = files.flatMap(file => JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8')).apps);
+const envPath = path.join(root, '.env');
+if (process.env.TIANGONG_PARSE_POOL === '1' && fs.existsSync(envPath)) {
+  const raw = fs.readFileSync(envPath, 'utf8');
+  if (/^\s*MINERU_PARSE_POOL_THREADS\s*=/m.test(raw)) {
+    const env = require('node:util').parseEnv(raw);
+    const count = Number(env.MINERU_PARSE_SLOTS);
+    const threads = Number(env.MINERU_PARSE_POOL_THREADS);
+    if (!Number.isInteger(count) || count < 1 || count > 12 ||
+        !Number.isInteger(threads) || threads < 1 || threads > 16) {
+      throw new Error('Expected 1–12 MINERU_PARSE_SLOTS and 1–16 MINERU_PARSE_POOL_THREADS');
+    }
+    const base = apps.find(app => app.name === 'celery-two-stage-parse');
+    apps = apps.filter(app => !/^celery-two-stage-parse(-\d+)?$/.test(app.name));
+    for (let i = 1; i <= count; i++) {
+      const suffix = i === 1 ? '' : '-' + i;
+      apps.push({
+        ...base,
+        name: base.name + suffix,
+        args: base.args.replace('parse@%h', 'parse' + suffix + '@%h'),
+        env: { ...base.env, MINERU_INTRA_OP_NUM_THREADS: String(threads), MINERU_PARSE_SLOTS: String(count) },
+      });
+    }
+  }
+}
+module.exports = { apps: apps.map(app => ({
     ...app, cwd: root,
     script: path.resolve(root, app.script),
     interpreter: app.interpreter === 'none' ? 'none' : path.resolve(root, app.interpreter),
     out_file: path.join(root, 'output/logs', `${app.name}.log`),
     error_file: path.join(root, 'output/logs', `${app.name}.log`),
-  }));
-})};
+  })) };

@@ -6,14 +6,21 @@ mkdir -p output/logs
 config="$repo_root/deploy/pm2/ecosystem.config.cjs"
 action=${1:-status}
 group=${2:-app}
+if [[ "$group" == app4 || "$group" == workers4 ]]; then
+  export TIANGONG_PARSE_POOL=1
+  parse_names=$(node -e '
+    const apps = require(process.argv[1]).apps;
+    console.log(apps.map(a => a.name).filter(n => /^celery-two-stage-parse(-\d+)?$/.test(n)).join(","));
+  ' "$config")
+fi
 case "$group" in
   api) names=unstructured-gunicorn ;;
   workers) names=celery-two-stage-parse,celery-two-stage-parse-2,celery-two-stage-parse-3,celery-two-stage-vision,celery-two-stage-dispatch,celery-two-stage-merge ;;
   ordinary) names=celery-worker ;;
   model) names=mineru-vlm-docker-parallel ;;
   model4) names=mineru-vlm-docker-parallel4 ;;
-  workers4) names=celery-two-stage-parse,celery-two-stage-parse-2,celery-two-stage-parse-3,celery-two-stage-parse-4,celery-two-stage-vision,celery-two-stage-dispatch,celery-two-stage-merge ;;
-  app4) names=unstructured-gunicorn,celery-two-stage-parse,celery-two-stage-parse-2,celery-two-stage-parse-3,celery-two-stage-parse-4,celery-two-stage-vision,celery-two-stage-dispatch,celery-two-stage-merge,vision-health-monitor,parse-handoff-recovery ;;
+  workers4) names=${parse_names},celery-two-stage-vision,celery-two-stage-dispatch,celery-two-stage-merge ;;
+  app4) names=unstructured-gunicorn,${parse_names},celery-two-stage-vision,celery-two-stage-dispatch,celery-two-stage-merge,vision-health-monitor,parse-handoff-recovery ;;
   vision-health) names=vision-health-monitor ;;
   handoff-recovery) names=parse-handoff-recovery ;;
   app) names=unstructured-gunicorn,celery-two-stage-parse,celery-two-stage-parse-2,celery-two-stage-parse-3,celery-two-stage-vision,celery-two-stage-dispatch,celery-two-stage-merge,vision-health-monitor,parse-handoff-recovery ;;

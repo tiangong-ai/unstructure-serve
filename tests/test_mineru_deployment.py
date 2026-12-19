@@ -508,6 +508,42 @@ def test_pm2_config_has_absolute_paths_from_any_directory(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node required by PM2 launcher")
+@pytest.mark.parametrize("slots,threads", [(2, 4), (6, 12), (12, 16), (0, 4), (13, 4), (4, 17)])
+def test_parse_pool_launcher(tmp_path, slots, threads):
+    shutil.copytree(ROOT / "deploy/pm2", tmp_path / "deploy/pm2")
+    launcher = tmp_path / "deploy/manage.sh"
+    shutil.copy(ROOT / "deploy/manage.sh", launcher)
+    (tmp_path / ".env").write_text(
+        f"MINERU_PARSE_SLOTS={slots}\nMINERU_PARSE_POOL_THREADS={threads}\n"
+    )
+    pm2 = tmp_path / "pm2"
+    pm2.write_text("""#!/bin/bash
+if [[ $1 = jlist ]]; then echo '[]'; exit 0; fi
+node -e 'console.log(JSON.stringify([require(process.argv[1]).apps,process.argv[2]]))' "$2" "$4"
+""")
+    pm2.chmod(0o755)
+    for group in ("workers4", "app4"):
+        call = subprocess.run(
+            ["bash", str(launcher), "start", group],
+            env={**os.environ, "PATH": f'{tmp_path}:{os.environ["PATH"]}'},
+            capture_output=True, text=True,
+        )
+        if not (1 <= slots <= 12 and 1 <= threads <= 16):
+            assert call.returncode and "MINERU_PARSE_SLOTS" in call.stderr
+            continue
+        call.check_returncode()
+        apps, names = json.loads(call.stdout)
+        workers = [a for a in apps if a["name"].startswith("celery-two-stage-parse")]
+        assert len(workers) == len({a["args"] for a in workers}) == slots
+        assert {a["name"] for a in workers} == {
+            n for n in names.split(",") if n.startswith("celery-two-stage-parse")
+        }
+        assert all(a["env"]["MINERU_INTRA_OP_NUM_THREADS"] == str(threads) for a in workers)
+        assert all(a["env"]["MINERU_PARSE_SLOTS"] == str(slots) for a in workers)
+        assert "mineru-vlm" not in names
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node required by PM2 launcher")
 @pytest.mark.parametrize("group", ["app", "vision-health"])
 def test_manage_starts_shared_vision_monitor(tmp_path, group):
     fake = tmp_path / "pm2"

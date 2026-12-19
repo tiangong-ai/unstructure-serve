@@ -135,12 +135,25 @@ uv run python -m src.scripts.manage_jobs gc --retention-days 7 --apply
 | model4 | 四卡 MinerU 模型，PM2 名 mineru-vlm-docker-parallel4 |
 | api | Gunicorn，PM2 名 unstructured-gunicorn |
 | workers | 三个公共解析 worker，加 two-stage 的 vision/dispatch/merge |
-| workers4 | 四个公共解析 worker，加 two-stage 的 vision/dispatch/merge |
+| workers4 | 默认四个公共解析 worker，加 two-stage 的 vision/dispatch/merge |
 | ordinary | 普通后续 worker，兼容旧普通任务，PM2 名 celery-worker |
 | vision-health | 独立图片端点探测，PM2 名 vision-health-monitor |
 | handoff-recovery | 本机解析交接恢复，PM2 名 parse-handoff-recovery |
 | app | api 加 workers、vision-health、handoff-recovery，不含 model 或 ordinary |
 | app4 | api 加 workers4、vision-health、handoff-recovery，不含 model4 或 ordinary |
+
+### 按 CPU 容量调整共享解析池
+
+使用 Node.js 22 或更高版本。只在本机项目根目录的 `.env` 中设置以下两项，避免 PM2 或服务单元同时覆盖它们。
+
+```dotenv
+MINERU_PARSE_SLOTS=6
+MINERU_PARSE_POOL_THREADS=12
+```
+
+`deploy/manage.sh` 在 app4 和 workers4 组中读取这两项。设置 `MINERU_PARSE_POOL_THREADS` 后，公共解析进程数与 `MINERU_PARSE_SLOTS` 一致（1 至 12），每个 solo 进程的 ONNX 算子内线程数为 `MINERU_PARSE_POOL_THREADS`（1 至 16）。保留每进程一个任务、预取 1 和原优先级队列。省略线程选项时仍使用原四进程模板。app、workers、模型组和 GPUStack 路由配置保持独立。
+
+变更前备份私有配置与 PM2 清单，暂停提交，保留回收并等待在途归零。用旧配置停止 app4 和 ordinary，缩容时用 pm2 delete 逐个移除多余的已停止解析进程。修改参数后启动 app4 和 ordinary，检查解析进程数量、唯一的 Celery 节点名、就绪状态和普通及紧急样本，再保存 PM2 清单并恢复提交。回退时按同样顺序恢复旧参数。只执行 start 会跳过已在线的进程。
 
 启动顺序：
 
