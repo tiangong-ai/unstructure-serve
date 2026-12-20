@@ -1,7 +1,7 @@
 version: 1
 layout: repo
-lastReviewedAt: "2026-12-19"
-lastReviewedCommit: "2200a572eae632efc8949f54bf7512fd133244cb"
+lastReviewedAt: "2026-12-21"
+lastReviewedCommit: "867fd188f9f605b68edd0a22478cdbd11d664abb"
 repo:
   id: unstructure-serve
 routing:

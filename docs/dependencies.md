@@ -12,11 +12,25 @@ checkPaths:
   - uv.lock
   - .python-version
   - deploy/mineru-vllm/Dockerfile
-lastReviewedAt: 2026-12-19
-lastReviewedCommit: 2200a572eae632efc8949f54bf7512fd133244cb
+lastReviewedAt: 2026-12-21
+lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 ---
 
 # 依赖与 Python 维护
+
+## SCI 普通 PDF 的独立解析环境
+
+在应用根目录执行以下步骤，保留原有 `.venv` 和模型目录。只在承接新版任务的 CPU 解析节点安装。
+
+```bash
+uv venv --python .venv/bin/python .venv-sci446
+uv pip install --python .venv-sci446/bin/python -r deploy/sci446-requirements.txt
+uv pip check --python .venv-sci446/bin/python
+```
+
+安装后逐个平滑重载普通结果合并进程和共享解析进程。先验证两页 PDF、表格、原页码与结果重读，再允许 SCI 提交端启用新任务。仅 normal、parse、advanced、chunk_type 和 return_txt 均开启、文件名为 `sci-v2-<实际文件 SHA256>.pdf` 时选择独立解释器。该约定用于版本选择，鉴权和配额仍由网关处理。urgent 和普通旧文件名继续走默认环境。
+
+独立进程校验 MinerU 4.4.6、DocVortex 0.8.13 和 mineru-vl-utils 2.0.9，关闭长页分页，复用现有 GPUStack 和解析槽位。通过原始结果下载接口读取 `sci_profile=mineru-4.4.6/sci-v2`、页码、类型和来源序号。旧轮询序列化会丢弃扩展字段。版本或正文校验失败时保留错误，不自动降级。回退先停发新标记，所有已标记任务及其重试结束前保留双版本读取和执行能力。
 
 本文件供开发维护使用，不通过服务文档路由提供。应用版本以 `.python-version`、`pyproject.toml` 和 `uv.lock` 为准；模型环境以 `deploy/mineru-vllm/Dockerfile` 及实际镜像为准。
 
