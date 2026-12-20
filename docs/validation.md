@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 4c46653859eac9d00156e063e300be083afb4dcb
+lastReviewedCommit: 7b31eb21fc44c9ba8a431855ce2fda3ea946da46
 ---
 
 # 开发验证与验收范围
@@ -21,6 +21,8 @@ lastReviewedCommit: 4c46653859eac9d00156e063e300be083afb4dcb
 ## 常规检查
 
 真实验收入口 `tests/cluster_acceptance.py` 不随 pytest 运行。使用受限 API、合成 PDF 和独立保留目录，先按[真实推理验收](cluster.md#真实推理验收)配置容量保护。升级比较要覆盖结构、页码、实际消费端清洗和分块，不能只检查 HTTP 状态或单次吞吐。
+
+持续负载入口 `tests/cluster_sustained.py` 也须单独授权，准备步骤见[脱敏论文分档测试](cluster.md#脱敏论文分档测试)。`.venv/bin/python -m pytest tests/test_cluster_sustained.py -q` 在离线环境检查采样失效、输入限制、窗口截止和排空统计。真实验收另核对所有任务的终态、重试、节点归属与下游分块，检查同一时段生产提交、回收及暂存的变化。
 
 改动 cluster 时，另在独立工作树运行 `uv sync --locked --extra cluster` 和 `.venv/bin/python tests/cluster_lab.py`。测试使用真实临时 PostgreSQL、MinIO 和合成 PDF，替换 SDK 提取与图片推理。普通 pytest 不指定专用实验配置时跳过这组测试。准备条件、并发故障注入、回收检查及未覆盖范围见 [cluster 实验](cluster.md)。
 
