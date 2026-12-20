@@ -1,6 +1,6 @@
 ---
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
+lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
 docType: architecture
 scope: repo
 status: current
@@ -17,7 +17,7 @@ checkPaths:
 
 # 架构与目录约定
 
-独立实验入口见 [cluster](cluster.md)。`src/cluster/api.py` 只注册异步路由，以请求级 ContextVar 绑定鉴权后的共享后端。默认应用不设置该变量，沿用本机存储和 Celery。集群工作进程用临时目录复用持久化流水线，跨阶段交接只认 PostgreSQL 已提交的对象引用。共享进程启动、数据服务和生产模型保持分离。
+独立实验入口见 [cluster](cluster.md)。`src/cluster/api.py` 用请求级 ContextVar 绑定调用方，`queue.py` 通过 Redis 管理窗口、归属、代次和回执，`dispatch.py` 将原件转发给就绪节点。节点继续使用原 Celery、本地检查点和结果目录。网关流式代理原节点结果。默认服务不启动网关或调度器。
 
 本文件供开发维护使用，不经文档 API 提供。系统按 HTTP 接入、任务编排、解析适配、模型推理和资产存储分层；同一份文档保持完整解析，不按单页拆成独立任务。
 

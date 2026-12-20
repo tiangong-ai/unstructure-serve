@@ -12,72 +12,81 @@ checkPaths:
   - tests/*cluster*.py
   - deploy/cluster-lab.cfg
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 7b31eb21fc44c9ba8a431855ce2fda3ea946da46
+lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
 ---
 
-# 单入口共享队列的隔离验证
+# 单入口与整份文档调度
 
-**范围**　运行在独立工作树，API 仅监听回环地址。现有应用仍使用本地任务目录与 Celery，不导入集群依赖。两个请求上下文分别负责 API 后端与工作进程临时目录。不要把本实验接入真实客户、NAS 同步目录或正式入库。模型替身测试和显式授权的真实推理验收分开执行。严禁跨两套后端重投已绑定的任务。
+本分支为隔离实验。原服务保持现有 FastAPI、Celery、本地检查点及模型配置。网关只决定整份文件去哪个节点。各节点继续通过已配置的 GPUStack 入口使用模型。业务端的提交、回收与入库策略在各自仓库维护。
 
 ## 一键回归
 
-使用 Linux、Python 3.13、uv、可访问的本机 Docker。预先准备 `postgres:15-alpine` 和 `quay.io/minio/minio:latest` 两个本地镜像。脚本不拉镜像。长期复现实验时记录实际镜像摘要。
+使用 Linux、Python 3.13、uv 和 PATH 中的 redis-server，执行以下命令。
 
 ```bash
-uv sync --locked --extra cluster
+uv sync --locked --group dev
 .venv/bin/python tests/cluster_lab.py
 ```
 
-脚本创建两个临时容器并随机映射回环端口，生成临时凭证和私有桶，复制源码和公开模板到临时目录，执行 `tests/test_cluster.py` 后移除容器。测试只使用合成 PDF、真实 PDF 文本提取和页面渲染。用替身生成 SDK 的内容列表和图片描述。普通回归仍按[验证指南](validation.md)执行。脚本入口本身不需要实际的 API key。
+脚本只复制源码、测试和配置模板，在私有临时目录中启动回环 Redis、两个 HTTP 节点和两个真实 Celery solo worker。两个节点使用不同队列和本地任务目录。SDK 提取、图片推理、模型健康与下游分发由测试替身处理。真实执行上传、鉴权、回执、分配、HTTP 转发、Celery 解析任务、文件校验、组装及下载。覆盖断线、响应丢失、过期、迟到结果、排空、并发窗口、幂等冲突和跨入口查询。测试不需要生产配置、客户文档或 GPU。
 
-集成测试用两份 API 实例和不同的工作会话。检查三种任务、原始与包装结果、未授权和提优、幂等冲突、回执丢失、断点、并发恢复、摘要错误、读者与回收竞争、节点排空、租约回收、过期写拒绝和分波边界。0/1/32/33/65 的批次边界使用小型账本测试，跨主机和进程崩溃须另行演练。
+## 实验部署
 
-## 独立部署的组成
+1. 每个节点使用独立的测试应用、Celery 队列、结果后端、本地工作目录和锁目录。建议每个节点单独使用一个 Redis 实例或逻辑库，避免 Celery 消费到其他节点的本地任务 ID。节点须运行全部所需的本地解析、普通后处理及 two-stage 工作进程。节点内部 API 只允许网关访问，使用独立 Bearer。模型沿用获准的配置，未获准时仅运行上述替身测试。
+2. 网关调度使用单独的 Redis 逻辑库和独立命名空间。启用持久化、备份和禁止淘汰，限制访问。仅保存任务归属、窗口、回执摘要、队列、心跳和必要状态。网关主机的多个 API 进程和一个 dispatch 进程共用同一私有暂存目录。文件锁防止同一目录并行运行两个调度器。不要把同一命名空间分配给不同磁盘的网关。
+3. 在工作树外准备权限为 0600 的 UTF-8 JSON 文件，通过 `CFG` 指向它。以下只描述结构，节点端口和容量仅作实验示例。用独立随机凭证替换示例占位符。远程链路应使用受信任的 TLS 或专用隧道，禁止客户端指定转发地址。
 
-所有命令在业务仓库根目录执行。需要自行准备隔离数据服务、空私有桶、模板生成的专用应用配置及权限为 0600 的实验 JSON 文件，放在仓库外。禁止把真实凭证放在启动参数、示例或日志。测试容器限制 CPU、内存和进程数，只挂载自己的运行目录与套接字。禁止挂载 GPU 或生产配置。隔离 API 只访问实验数据库和桶，worker 仅在明确许可的推理环境使用实际模型。
-
-| JSON 字段 | 含义 |
-|---|---|
-| `queue.dsn`、`queue.profile` | 空的测试 PostgreSQL 库及部署版本标识。先显式 init，创建 parse_cluster schema。所有角色使用相同 profile 及模型参数，按配置变化轮换 |
-| `queue.lease`、`queue.stage_timeout` | 默认 60 秒执行租约、3600 秒单项硬截止。以数据库时间裁决，进程用单调时钟保守停工 |
-| `queue.vision_limit`、`queue.merge_limit` | 同库独立执行上限，各默认 4。每个工作进程最多领取一项 |
-| `queue.wave`、`queue.ordinary` | two-stage 与普通 images 每批最大图片数，默认 32、3 |
-| `storage.endpoint`、`bucket`、`access_key`、`secret_key`、`region` | 同一 storage 对象内的 S3 参数，region 默认 us-east-1。桶须支持条件写和 SHA256 校验 |
-| `clients` | 仅 API 需要。随机高熵 Bearer 字符串作键，至少 24 个可打印无空格 ASCII 字符。值含稳定的 name、modes 数组、urgent 布尔值、在途 window 和单文件 max_bytes。可选 require_key 默认真，require_urgent、monitor、resume 默认假 |
-| 业务策略 | JJJ 使用 two-stage，urgent 和 require_urgent 都设真，SCI 只许 parse 且 urgent 为假。窗口分别不超过 13、20，实验从小窗口开始。客户端还要计入未知提交、下载与落盘。更换令牌保留 name |
-
-独立启动示例，每个常驻进程用单独的终端或监督单元。init 与 node 只由实验管理员执行。示例中的 CFG 仅保存私有配置文件的路径。默认 worker 使用真实流水线，**没有隔离推理环境时只执行上述一键回归**。跨机模拟时，在独立测试进程内将 `durable_pipeline._parse_input`、`vision_completion` 分别替换为 `tests/cluster_fixture.py` 的 extract、describe，再构造 Worker。不要修改生产模型或向生产入口发送样本。
-
-```bash
-cluster_lab() {
-    .venv/bin/python -m src.cluster --config "$CFG" "$@"
+```json
+{
+  "namespace": "parse-lab-example",
+  "redis_url": "redis://127.0.0.1:16379/7",
+  "spool": "../private-gateway/inputs",
+  "outage": 180,
+  "deadline": 7200,
+  "retention": 86400,
+  "failover": true,
+  "nodes": {
+    "alpha": {"url":"http://127.0.0.1:27761","token":"<node-a>","slots":8,"normal":8},
+    "beta": {"url":"http://127.0.0.1:27762","token":"<node-b>","slots":4,"normal":2,"drain":false}
+  },
+  "clients": {
+    "<replace-with-random-sci-token>": {
+      "name":"sci","modes":["parse"],"urgent":false,"resume":true,"window":10,"max_bytes":40000000
+    },
+    "<replace-with-random-jjj-token>": {
+      "name":"jjj","modes":["two-stage","images"],"urgent":true,"require_urgent":true,"resume":true,
+      "window":12,"max_bytes":40000000
+    }
+  }
 }
-cluster_lab init
-cluster_lab node lab-a --slots 1 --normal 1 --urgent 1
-cluster_lab node lab-b --slots 1 --normal 1 --urgent 1
-cluster_lab api --port 27751
-cluster_lab api --port 27752
-cluster_lab reaper
-cluster_lab worker lab-a parse vision merge
-cluster_lab worker lab-b parse vision merge
-haproxy -c -f deploy/cluster-lab.cfg
-haproxy -db -f deploy/cluster-lab.cfg
 ```
 
-单入口为 `http://127.0.0.1:27750`。代理对无凭证 health 期待 401，仅检查 HTTP 进程，并关闭代理重试。带凭证访问 ready 检查桶和近 30 秒各角色登记，按调用方报告 parse、images。它无法证明模型实时可用。网关与数据服务在实验中仍有单点。
+在仓库根目录分别运行两个进程。两个进程使用同一配置和相同工作目录。
 
-## 请求、调度和恢复
+```bash
+.venv/bin/python -m src.cluster --config "$CFG" dispatch
+.venv/bin/python -m src.cluster --config "$CFG" api --port 27750
+```
 
-- multipart 提交需 Content-Length、Bearer、Idempotency-Key。保留 `/mineru/task`、`/mineru_with_images/task` 的 query 和 `/two_stage/task` 的 form。分别对应内部模式 parse、images、two-stage。按原地址加任务 ID 读取包装结果，或使用 `/tasks/{id}/status` 和 `/tasks/{id}/result`。流式下载前验证整个对象并保留私有文件描述符，临时空间须容纳单次文件。同步接口不在此入口。
-- 上传先预登记随机对象键，再按 SHA256 条件写入。任务、对象归属与首个待办同事务提交。同一调用方和模式下同键同指纹返回原 ID，变更返回 409。若响应丢失，用原键请求 `GET /receipts/{mode}`。503 或短时 404 都不能排除仍在提交的事务。只用原键原参数重试。429 按 Retry-After 等待。旧无键模式仅可显式开启，无法保证重试去重。
-- 领取时用短事务串行核算容量，按 urgent 优先和到期时间顺序锁定一条可领工作。接单节点在 parse 首领时占用业务名额，执行槽按阶段独立计数。解析重试释放旧接单名额，后续图片及合并可由其他主机执行。先上传阶段文件，再以代次、会话、租约和 epoch 核准提交。单图完成后仅最后一项推进下一批或唯一合并。没有独立 dispatch 服务。
-- 续租失败或超过硬截止，专用 CLI 工作进程退出 75，外层须清理整个容器并重建进程。reaper 每两秒检查过期项，短暂 I/O 错误及过期工作最多尝试三次。重复计算可能发生，旧执行无权覆盖结果。失败经授权用 `POST /tasks/{id}/resume?generation=N` 和独立恢复键重试，先验证 parse 检查点，再补缺失图片。版本不符禁止复用。损坏或缺失对象先查备份。
-- 有 monitor 授权时 `GET /two_stage/queue_status` 返回 PostgreSQL 就绪工作数，unacked 为已出租工作数，含到期但尚未回收的项。节点扩容先登记再启动进程。排空用同一 node 参数加 `--drain`，不再派新工作，等待已有租约结束。SIGTERM 正常退出，以原参数不带 drain 恢复接单。
-- 仅在实验库用 `gc --retention 86400` 演练，单位秒。分批标记终态过期，保留幂等墓碑。下载读取期持有读者记录。未认领对象默认等待 24 小时。停写备份时排空、停止 GC，备份 schema 和引用对象，恢复到空库与独立桶，核对每个引用、SHA256、待办和归属后再启用消费者。退出实验时先撤入口和领取，再停 worker、reaper、API，移除专用容器和临时配置。
+API 只绑定回环。双 API 实验使用 27751 和 27752 各一份，再按 `deploy/cluster-lab.cfg` 启动隔离代理监听 27750。健康检查不应提交任务。凭证校验发生在 multipart 解析前。
+
+## 请求、分配与故障恢复
+
+- 三个 POST 接口为 `/mineru/task`、`/mineru_with_images/task`、`/two_stage/task`。沿用原表单与 query，仍支持原来的 GET 包装、`/tasks/{id}/status` 和 `/tasks/{id}/result`。入口返回统一 ID，内部节点 ID 只用于代理。下载在原节点校验后直接转发，节点掉线时返回不可用，结果不会复制到其他节点。网关不代理同步接口。
+- 每个调用方使用独立 name。默认要求 Idempotency-Key，按调用方、模式和键隔离。相同文件名、内容与参数重试返回同一 ID，冲突为 409。上传先在网关持久化原件和参数，再以 Redis WATCH/MULTI 原子登记回执、窗口及队列。窗口含排队和执行中的任务，满时返回 429。提交不确定时按同一键查 `GET /receipts/{mode}` 或同键重试，不能换键。仅为兼容旧客户端才显式设 require_key 为 false，此时响应丢失可能导致重复。
+- 调度按 urgent 优先、同级顺序派单。先按总在途数判断准入，普通任务受 normal 限制，urgent 可以用到 slots，已在跑的任务不抢占。优先选择在途占槽比例低的可用节点。所有名额均为网关分配的整份文档额度，未计入绕过网关的请求。监控凭证须有 monitor 权限，`GET /two_stage/queue_status` 仅展示网关排队、已分配文件和各节点占用。
+- `GET /health` 只确认 API 进程。`GET /ready` 检查调度心跳和适合该调用方的就绪节点。调度每约 8 秒探测节点 /ready，该探测覆盖节点 API 和模型连接，不能保证全部 Celery 消费者就绪。上线前要以真实任务验收。
+- 调度器重启后根据 active 中的记录继续查询。转发回执不明确时用原节点、原代次幂等键重试。持续失联达到 outage 秒且有其他就绪节点时，默认第一次可从网关原件重新排队，优先换节点，统一 ID 不变。代次校验阻止旧结果覆盖。网络分区下可能发生重复计算。若不允许自动重算，设 failover 为 false。单次分配超过 deadline 秒、已重派后再次失联、没有候选或已明确收到失败时，按失败处理。
+- 失败后的人工恢复需要 resume 权限、独立幂等键和 `POST /tasks/{id}/resume?generation=N`。同一恢复键和代次可重试。新代次从原文件开始，每个节点只复用本机同一内部任务的检查点。已成功的任务固定回原节点取件。失联时恢复原节点和任务目录，不能把原地址改指空节点。
+- 终态保留 retention 秒后清理网关原件和参数并保留过期回执；节点结果由原有本机保留策略管理，期限应覆盖取件窗口。Redis 提交异常或进程在上传中断时可能留下未登记目录。停写后核对文件夹 UUID、回执和任务记录再处理，禁止按文件年龄直接删除。长期运行需规划回执容量和归档。备份须同时覆盖 Redis、网关输入与节点本地目录，网关磁盘及 Redis 仍为故障点。
+
+## 扩容与回退
+
+新增节点时先独立验收模型配置、消费者、私有凭证和本地结果，再加入 nodes。节点名和 URL 固定。更新网关配置后逐个重启 API，再重启调度器。缩容先设 drain 为 true，保留原地址以回收结果。确认无在途且保留期结束才移除。回退时停止新提交，继续处理已登记任务和下载，排空后停 dispatch 和 API。不要跨入口重投或清空 Redis。
 
 ## 真实推理验收
 
-仅在获准的实验窗口执行。沿用回环代理和专用实验数据服务，禁用替身。Worker 在隔离目录内使用专用锁、CPU ONNX 资产副本和受限的模型访问权限。模型服务地址、权重与路由保持不变。每次仅运行一种 SDK 和一种分页配置，排空后更换 profile。工作进程的启动代码放在 `if __name__ == "__main__"` 下，防止渲染子进程重复启动消费者。
+仅在获准的隔离实验窗口执行。禁用替身，保留原模型、权重和路由。每次只比较一种变量。节点的文件并发、每进程模型并发、ONNX 线程和 CPU 配额均单独记录。使用上面的私有网关配置和实验命名空间。
 
 用 `tests/cluster_acceptance.py` 向回环代理提交 normal、advanced、chunk_type 和 return_txt。客户端只构造合成 PDF，不接受文件输入和自定义目标。输出包含原始响应和任务 ID，使用工作树外的私有临时目录，核对后清除。扫描区域的生成需要可用的 DejaVu Sans 字体。
 
@@ -96,10 +105,10 @@ haproxy -db -f deploy/cluster-lab.cfg
 
 使用 `tests/cluster_sustained.py` 单独验证真实推理下的普通解析链路。只有测试进程使用此入口。模型共享时，观察并限制测试负载，保持业务提交与回收继续运行。以下是本次八实例环境的复测条件。
 
-1. 准备工作树外权限为 0700 的 `$LAB_DIR`，放入独立实验配置 `two.json`（0600，桶名前缀 `parse-lab-`，含无 urgent 权限的 sci 实验客户端）。确认回环代理 `127.0.0.1:27750` 只通实验 API。使用独立存储、队列与临时工作进程。锁定既有 MinerU 4.2.3、DocVortex 0.6.24，单进程限制一个并发模型请求。
+1. 准备工作树外权限为 0700 的 `$LAB_DIR`，放入上述配置 `two.json`，使用 parse-lab- 前缀和无 urgent 权限的 sci 实验客户端。确认 27750 只通实验 API。保持 MinerU 4.2.3 和 DocVortex 0.6.24。受保护的单请求实验与生产同参数验证分开记录。
 2. 在 `papers` 子目录预置 `paper11.pdf`、`paper04.pdf`、`paper09.pdf`、`paper06.pdf`、`paper03.pdf`、`paper08.pdf`，数字为页数。使用已授权、预先脱敏的正文节选，覆盖双栏、表格和复杂图形。去除署名、联系信息、可识别页眉页脚、链接、注释、附件与元数据，检查图像和文本层。客户端仅防止明显的输入错误，不能代替脱敏审查。
 3. 另行运行只读采样器，约每 1.5 秒原子替换 `obs`。格式为 14 个非负数的 JSON 数组，依次为 Unix 秒、推理等待总数、单实例最大运行数、运行总数、三台生产节点的 CPU 百分比（后两台兼做实验）、urgent 队列长度和、normal 队列长度和、活跃的提交回收服务数、重启次数和、最近五分钟发布数、业务健康标志、允许推理标志。采样器核对所有来源均新鲜、重启计数未变、后两台 CPU 均低于 76%、urgent 为零、normal 小于 4、六个服务均活跃且五分钟至少发布 170 份，才置业务健康为 1。额外满足推理无排队、单实例最多 9、总运行数小于 56 才允许推理。**实验 worker 每次发模型请求前也须检查许可**。数据缺失、超过 5 秒或存在 `pause` 文件就暂停放行。客户端不提供采样器或工作进程限流。持续阻塞、错误或生产异常时停止升档并对账。
-4. 先用 `--once` 完成一轮预热。用独立组名逐档运行。总在途上限 4、6、8、10、12 分别对应两机的普通解析槽数 3+1、4+2、5+3、7+3、8+4。每次排空、核对业务保护和结果后再按下一档调整实验槽与工作进程。禁止使用业务凭据提交。
+4. 先用 `--once` 完成一轮预热。用独立组名逐档运行。仅在独立节点上调整实验容量，客户端并发支持 4 至 12。排空并核对业务保护和结果后再升档。禁止使用业务凭据提交。
 
 ```bash
 .venv/bin/python tests/cluster_sustained.py --lab "$LAB_DIR" --group warm --parallel 4 --seconds 900 --once
@@ -120,4 +129,4 @@ haproxy -db -f deploy/cluster-lab.cfg
 
 ## 生产前仍需验证
 
-扩大版式覆盖，另测 Office 转换、混合负载、慢上传、断网、丢失对象和持续运行。纯正文可能没有类型标记，现有 SCI 回收要求至少一个带类型块，须保留失败对账。业务端持久调度、旧任务归属、云端归档和背压不由本服务接管。数据库当前面向可信隔离进程，尚需最小权限、可恢复迁移、主备切换、防双写、对象持久化及限额、入口鉴权防护和容量验收。未经这些验收不得指向正式数据服务。
+本版先在隔离环境完成调度和接口回归。真实推理、长期混合负载、生产切流、入口磁盘故障和数据恢复仍需另行验收。早期 SDK 对比只用于版本决策，旧调度实验的吞吐量不能代表本版。

@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 7b31eb21fc44c9ba8a431855ce2fda3ea946da46
+lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
 ---
 
 # 开发验证与验收范围
@@ -24,7 +24,7 @@ lastReviewedCommit: 7b31eb21fc44c9ba8a431855ce2fda3ea946da46
 
 持续负载入口 `tests/cluster_sustained.py` 也须单独授权，准备步骤见[脱敏论文分档测试](cluster.md#脱敏论文分档测试)。`.venv/bin/python -m pytest tests/test_cluster_sustained.py -q` 在离线环境检查采样失效、输入限制、窗口截止和排空统计。真实验收另核对所有任务的终态、重试、节点归属与下游分块，检查同一时段生产提交、回收及暂存的变化。
 
-改动 cluster 时，另在独立工作树运行 `uv sync --locked --extra cluster` 和 `.venv/bin/python tests/cluster_lab.py`。测试使用真实临时 PostgreSQL、MinIO 和合成 PDF，替换 SDK 提取与图片推理。普通 pytest 不指定专用实验配置时跳过这组测试。准备条件、并发故障注入、回收检查及未覆盖范围见 [cluster 实验](cluster.md)。
+改动 cluster 时，在独立工作树运行 `uv sync --locked --group dev` 和 `.venv/bin/python tests/cluster_lab.py`。使用独立的本机 Redis、双 HTTP 节点、Celery 工作进程和合成 PDF，替换模型、下游分发及就绪探针。覆盖三个接口、丢失回执、节点失联、优先级、幂等、迟到结果与保留期。见 [cluster 实验](cluster.md)。
 
 公开环境模板的单卡、三卡和四卡 Compose 配置须选择当前默认模型镜像，避免模板覆盖到旧标签；配置测试不要求启动 Docker daemon 或 GPU。视觉回归区分完整但无内容与未闭合推理：后者在端点间可切换，耗尽后不保存失败图片的成功检查点，恢复时复用已完成解析/图片并重试缺失图片。
 

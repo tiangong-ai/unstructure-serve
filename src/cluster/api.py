@@ -1,23 +1,20 @@
 """Cluster-only ASGI factory. Never mounts the local scheduler, Celery fallback or sync routes."""
 
-from contextlib import contextmanager
 import hmac
 import json
 from pathlib import Path
-import tempfile
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from botocore.exceptions import BotoCoreError, ClientError
+import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPBearer
-import psycopg
+from redis import RedisError
 
 from src.routers import mineru_task_router, mineru_with_images_task_router, two_stage_router
 from src.services.job_submission import request_backend
-from src.utils.upload_io import persist_upload
-from .ledger import Conflict, Full, Unavailable, hashed
-from .storage import IntegrityError
+from .queue import Conflict, Full, Unavailable
+from .dispatch import Expired, Dispatcher
 
 
 def validate_key(key):
@@ -27,8 +24,8 @@ def validate_key(key):
 
 
 class Client:
-    def __init__(self, queue, storage, policy):
-        self.q, self.storage, self.policy = queue, storage, policy
+    def __init__(self, queue, nodes, policy):
+        self.q, self.nodes, self.policy = queue, nodes, policy
         self.name = policy["name"]
 
     def submit(self, upload, mode, options, key):
@@ -46,86 +43,50 @@ class Client:
         name = Path(upload.filename).name
         if not name or name in {".", ".."} or "\x00" in name or "\\" in name:
             raise HTTPException(422, "Invalid filename")
-        jid = uuid4()
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / name
-            persist_upload(upload, path)
-            source = self.storage.put(path, "input")
-        source["filename"] = name
         try:
-            row = self.q.submit(self.name, mode, key, options, source, self.policy["window"], jid)
-        except psycopg.Error:
-            # Under concurrent keyed submission another API can win. Only that
-            # receipt is authoritative. Never return a speculative UUID for it.
+            row = self.q.submit(self.name, mode, key, upload, name, options, self.policy["window"])
+        except RedisError:
             detail = {"publication": "uncertain"}
             if key:
                 detail["receipt"] = f"/receipts/{mode}"
-            else:
-                detail["task_id"] = str(jid)
             raise HTTPException(503, detail) from None
         if row["state"] == "EXPIRED":
             raise HTTPException(410, "Expired")
         return {"task_id": str(row["id"]), "state": "PENDING"}
 
-    def status(self, task_id):
+    def job(self, task_id):
         try:
-            uid = UUID(str(task_id))
+            job = self.q.get(task_id, self.name)
         except ValueError:
-            raise HTTPException(404, "Unknown task") from None
-        row = self.q.status(self.name, uid)
-        if not row:
+            job = None
+        if not job:
             raise HTTPException(404, "Unknown task")
-        result = dict(
-            task_id=str(uid),
-            state=row["state"],
-            stage=row["stage"],
-            generation=row["generation"],
-            publication="published",
-        )
-        if row["parsed"] and row["state"] != "PENDING":
-            result["handoff"] = "published"
-            result["progress"] = dict(images_total=row["images"], images_completed=row["completed"])
-        if row["error"]:
-            result["error"] = row["error"]
-        return result
+        return job
 
-    @contextmanager
-    def snapshot(self, job):
-        # Protect the S3 read against GC. Once verified, an open private fd
-        # owns the bytes for the entire response, even if the client stalls.
-        reader = uuid4()
-        with self.q.db() as c:
-            row = c.execute(
-                "SELECT result,state FROM jobs WHERE id=%s AND caller=%s FOR SHARE",
-                (job, self.name),
-            ).fetchone()
-            if not row:
-                raise HTTPException(404, "Unknown task")
-            if row["state"] == "EXPIRED":
-                raise HTTPException(410, "Expired")
-            if row["state"] != "SUCCESS":
-                raise HTTPException(409, "Not ready")
-            c.execute("INSERT INTO readers VALUES(%s,%s,now()+interval '1 hour')", (reader, job))
-        try:
-            with tempfile.TemporaryDirectory() as temp:
-                path = Path(temp) / "result"
-                self.storage.fetch(row["result"], path)
-                yield path
-        finally:
-            with self.q.db() as c:
-                c.execute("DELETE FROM readers WHERE id=%s", (reader,))
+    def status(self, task_id):
+        job = self.job(task_id)
+        return dict(
+            task_id=job["id"],
+            publication="published",
+            **{
+                k: job[k]
+                for k in ("state", "generation", "stage", "handoff", "progress", "error")
+                if k in job
+            },
+        )
 
     def payload(self, task_id):
-        result = self.status(task_id)
-        if result["state"] == "EXPIRED":
-            raise HTTPException(410, "Expired")
-        if result["state"] == "SUCCESS":
-            with self.snapshot(UUID(task_id)) as path:
-                result["result"] = json.loads(path.read_bytes())
-        return result
+        status = self.status(task_id)
+        if status["state"] == "SUCCESS":
+            reply = self.nodes.result(self.job(task_id))
+            try:
+                status["result"] = json.loads(reply.read())
+            finally:
+                reply.close()
+        return status
 
 
-def create_app(queue, storage, clients):
+def create_app(queue, nodes, clients):
     if not clients or any(
         len(token) < 24 or not token.isascii() or not token.isprintable() or " " in token
         for token in clients
@@ -163,7 +124,7 @@ def create_app(queue, storage, clients):
                             )
                         if int(length) > policy["max_bytes"] + 1024 * 1024:
                             return JSONResponse({"detail": "Request too large"}, status_code=413)
-                    ctx = request_backend.set(Client(queue, storage, policy))
+                    ctx = request_backend.set(Client(queue, nodes, policy))
                     try:
                         return await call_next(request)
                     finally:
@@ -173,12 +134,12 @@ def create_app(queue, storage, clients):
     async def unavailable(request: Request, exc: Exception):
         return JSONResponse({"detail": type(exc).__name__}, status_code=503)
 
-    for exc in (BotoCoreError, ClientError, psycopg.Error, Unavailable):
+    for exc in (RedisError, httpx.HTTPError, Unavailable, OSError):
         app.add_exception_handler(exc, unavailable)
 
-    @app.exception_handler(IntegrityError)
-    async def damaged(request, exc):
-        return JSONResponse({"detail": "Integrity verification failed"}, status_code=500)
+    @app.exception_handler(Expired)
+    async def expired(request, exc):
+        return JSONResponse({"detail": "Expired"}, status_code=410)
 
     @app.exception_handler(Conflict)
     async def conflict(request, exc):
@@ -207,17 +168,23 @@ def create_app(queue, storage, clients):
 
     @app.get("/tasks/{task_id}/result")
     def result(task_id: UUID):
-        with request_backend.get().snapshot(task_id) as path:
-            stream = path.open("rb")
+        job = request_backend.get().job(task_id)
+        if job["state"] == "EXPIRED":
+            raise HTTPException(410, "Expired")
+        if job["state"] != "SUCCESS":
+            raise HTTPException(409, "Task is not complete")
+        reply = nodes.result(job)
 
         async def send():
-            from starlette.concurrency import run_in_threadpool
+            from starlette.concurrency import iterate_in_threadpool
+            from anyio import CancelScope, to_thread
 
             try:
-                while data := await run_in_threadpool(stream.read, 1024 * 1024):
-                    yield data
+                async for chunk in iterate_in_threadpool(reply.iter_bytes()):
+                    yield chunk
             finally:
-                stream.close()
+                with CancelScope(shield=True):
+                    await to_thread.run_sync(reply.close)
 
         return StreamingResponse(
             send(),
@@ -230,14 +197,11 @@ def create_app(queue, storage, clients):
 
     @app.get("/receipts/{mode}")
     def receipt(mode: str, idempotency_key: str = Header()):
-        with queue.db() as c:
-            row = c.execute(
-                "SELECT id FROM jobs WHERE caller=%s AND mode=%s AND key_hash=%s",
-                (request_backend.get().name, mode, hashed(validate_key(idempotency_key))),
-            ).fetchone()
-        if not row:
+        caller = request_backend.get().name
+        jid = queue.db.get(queue.receipt(caller, mode, validate_key(idempotency_key)))
+        if not jid:
             raise HTTPException(404, "Unknown submission")
-        return status(row["id"])
+        return status(jid)
 
     @app.post("/tasks/{task_id}/resume")
     def resume(
@@ -247,11 +211,9 @@ def create_app(queue, storage, clients):
         if not client.policy.get("resume", False):
             raise HTTPException(403, "Resume not authorized")
         row = queue.resume(
-            client.name, task_id, validate_key(idempotency_key), generation, client.policy["window"]
+            client.job(task_id), generation, validate_key(idempotency_key), client.policy["window"]
         )
-        if not row:
-            raise HTTPException(404, "Unknown task")
-        return {"task_id": str(task_id), "generation": row["generation"], "state": "PENDING"}
+        return {"task_id": str(task_id), "generation": row["generation"], "state": row["state"]}
 
     @app.get("/health")
     def health():
@@ -259,13 +221,14 @@ def create_app(queue, storage, clients):
 
     @app.get("/ready")
     def ready():
-        storage.client.head_bucket(Bucket=storage.bucket)
+        available = Dispatcher(queue, nodes).healthy()
         policy = request_backend.get().policy
-        with queue.db() as c:
-            capabilities = queue.capabilities(c, 0 if policy["urgent"] else 9)
-        ok = capabilities["parse" if "parse" in policy["modes"] else "images"]
+        ok = bool(
+            queue.db.exists(queue.prefix + "dispatch")
+            and any(cfg["normal"] or policy["urgent"] for cfg in available.values())
+        )
         return JSONResponse(
-            {"status": "ready" if ok else "not_ready", **capabilities},
+            {"status": "ready" if ok else "not_ready", "parse": ok, "images": ok},
             status_code=200 if ok else 503,
         )
 
@@ -273,22 +236,19 @@ def create_app(queue, storage, clients):
     def queues():
         if not request_backend.get().policy.get("monitor", False):
             raise HTTPException(403, "Monitor not authorized")
-        with queue.db() as c:
-            rows = c.execute(
-                """SELECT role,count(*) FILTER (WHERE session IS NULL AND due<=now() AND priority=0) urgent,
-                count(*) FILTER (WHERE session IS NULL AND due<=now() AND priority=9) normal,
-                count(session) leased FROM work WHERE job IN (SELECT id FROM jobs WHERE profile=%s)
-                GROUP BY role""",
-                (queue.profile,),
-            ).fetchall()
-        stages = {r: dict(urgent=0, normal=0, leased=0) for r in ["parse", "vision", "merge"]}
-        for row in rows:
-            stages[row.pop("role")] = row
+        with queue.db.pipeline() as p:
+            urgent, normal, owners = (
+                p.zcard(queue.prefix + "urgent")
+                .zcard(queue.prefix + "normal")
+                .hvals(queue.prefix + "active")
+                .execute()
+            )
         return dict(
-            broker="postgresql",
-            shared_parse={"queue": "parse", **stages["parse"]},
-            queues={k: v["urgent"] + v["normal"] for k, v in stages.items()},
-            unacked={k: v["leased"] for k, v in stages.items()},
+            broker="redis",
+            shared_parse=dict(queue="parse", urgent=urgent, normal=normal, leased=len(owners)),
+            queues={"parse": urgent + normal},
+            unacked={"parse": len(owners)},
+            nodes={name: owners.count(name) for name in nodes.nodes},
         )
 
     return app

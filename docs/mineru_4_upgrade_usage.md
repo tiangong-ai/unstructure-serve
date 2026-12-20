@@ -14,12 +14,12 @@ checkPaths:
   - pyproject.toml
   - uv.lock
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
+lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
 ---
 
 # 部署、维护与恢复
 
-[cluster 隔离验证](cluster.md) 不加入本手册的应用或模型进程组。只在独立测试环境使用 `deploy/cluster-lab.cfg`，不替换现有监听、队列或代理。
+[cluster 隔离验证](cluster.md) 通过独立网关和调度进程接入测试节点的异步 API，不加入本手册的应用或模型进程组。双 API 测试才使用 `deploy/cluster-lab.cfg`，不替换现有监听或代理。
 
 仓库应用基线为 Python 3.13.15、MinerU 4.2.3、DocVortex 0.6.24、mineru-vl-utils 2.0.9 和 CPU ONNX。大模型由独立 Docker vLLM 提供，GPUStack 与原生模板的模型镜像使用 MinerU 4.1.4。应用依赖以 uv.lock 为准，不在应用环境安装 vLLM。模板更新不会自动切换运行中的环境或模型，部署时另核对实际版本与镜像。接口选择见 [README](../README.md#如何调用)，验证方法见[验证指南](validation.md)。
 

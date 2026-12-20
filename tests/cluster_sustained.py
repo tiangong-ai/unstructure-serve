@@ -101,7 +101,7 @@ def exercise(base, group, parallel, seconds, once=False):
         raise ValueError("Invalid lab limits")
     cfg = base / "two.json"
     data = json.loads(cfg.read_bytes())
-    if cfg.stat().st_mode & 0o077 or not data["storage"]["bucket"].startswith("parse-lab-"):
+    if cfg.stat().st_mode & 0o077 or not data["namespace"].startswith("parse-lab-"):
         raise ValueError("Use a private disposable lab")
     key = next(k for k, v in data["clients"].items() if v["name"] == "sci" and not v["urgent"])
     inputs = samples(base / "papers")

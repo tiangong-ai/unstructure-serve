@@ -1,6 +1,6 @@
 ---
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
+lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
 docType: runbook
 scope: repo
 status: current
@@ -18,7 +18,7 @@ checkPaths:
 
 # MinerU 服务调优指南（仓库开发文档）
 
-[cluster 实验](cluster.md) 将文件窗口、节点接单数与阶段执行并发分开计量。记录输入页数、实际提交数、图片分波数、阶段重试、唯一结果数和两类等待时长。模拟推理计时只用于比较调度链路，不据此修改在线槽数或 GPUStack。
+[cluster 实验](cluster.md) 分别记录网关窗口、节点 slots 与 normal、Celery 实际在途、每进程模型请求上限及 ONNX 线程。对照同一文件集和同一模型容量，区分网关等候、转发、节点执行和结果取回。共享生产资源时的让行等待须单列，不能将实验额外吞吐与全生产吞吐直接相除。
 
 本文件作为开发运维文档提交 Git，但不通过 FastAPI、llms.txt 或服务文档路由暴露。运行凭证、原始文档和实测输出仍保持私有；不得通过通用静态目录挂载仓库。
 

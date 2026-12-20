@@ -5,7 +5,6 @@ IDs only. File locks protect execution; atomic files protect completed outputs.
 """
 
 from contextlib import contextmanager, suppress
-from contextvars import ContextVar
 import fcntl
 import hashlib
 import json
@@ -54,22 +53,7 @@ os.register_at_fork(
 )
 
 
-_workspace = ContextVar("job_workspace", default=None)
-
-
-@contextmanager
-def isolated_workspace(root):
-    """Bind this execution to a temporary replica, never the local Celery store."""
-    token = _workspace.set(Path(root))
-    try:
-        yield
-    finally:
-        _workspace.reset(token)
-
-
 def store_root():
-    if _workspace.get() is not None:
-        return _workspace.get()
     return Path(
         os.getenv("MINERU_JOB_STORE_DIR") or Path(__file__).resolve().parents[2] / "output" / "jobs"
     )

@@ -2,7 +2,6 @@ import json
 import time
 from threading import Event
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 import pypdfium2 as pdfium
@@ -25,18 +24,6 @@ def create(source, key="same-request", **options):
     return job_store.create_job(
         "parse", source, {"tier": "advanced", **options}, idempotency_key=key
     )
-
-
-def test_cluster_workspace_never_replaces_local_store(tmp_path: Path):
-    local = job_store.store_root()
-    private = tmp_path / "cluster"
-    with pytest.raises(RuntimeError):
-        with job_store.isolated_workspace(private):
-            assert job_store.store_root() == private
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                assert pool.submit(job_store.store_root).result() == local
-            raise RuntimeError("worker failed")
-    assert job_store.store_root() == local
 
 
 def test_concurrent_same_request_gets_one_durable_job(store):

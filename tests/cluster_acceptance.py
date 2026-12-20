@@ -213,9 +213,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     os.umask(0o077)
     config = json.loads(args.config.read_text())
-    if args.config.stat().st_mode & 0o077 or not config["storage"]["bucket"].startswith(
-        "parse-lab-"
-    ):
+    if args.config.stat().st_mode & 0o077 or not config["namespace"].startswith("parse-lab-"):
         parser.error("Use a disposable lab")
     key = next(k for k, v in config["clients"].items() if v["name"] == "sci" and not v["urgent"])
     args.out.mkdir(mode=0o700)

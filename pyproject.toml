@@ -40,12 +40,6 @@ dependencies = [
     "python-multipart>=0.0.22",
 ]
 
-[project.optional-dependencies]
-cluster = [
-    "boto3>=1.40,<2",
-    "psycopg[binary]>=3.2,<4",
-]
-
 [dependency-groups]
 dev = [
     "black>=26.5.1",
