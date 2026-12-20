@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
+lastReviewedCommit: 4c46653859eac9d00156e063e300be083afb4dcb
 ---
 
 # 开发验证与验收范围
@@ -19,6 +19,8 @@ lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 所有命令在仓库根目录执行。本文件供开发运维使用，不经服务文档路由提供。原始 PDF、凭证、任务记录和测试输出保存在私有目录；公共文档只保留验证方法、适用条件和结论边界。
 
 ## 常规检查
+
+真实验收入口 `tests/cluster_acceptance.py` 不随 pytest 运行。使用受限 API、合成 PDF 和独立保留目录，先按[真实推理验收](cluster.md#真实推理验收)配置容量保护。升级比较要覆盖结构、页码、实际消费端清洗和分块，不能只检查 HTTP 状态或单次吞吐。
 
 改动 cluster 时，另在独立工作树运行 `uv sync --locked --extra cluster` 和 `.venv/bin/python tests/cluster_lab.py`。测试使用真实临时 PostgreSQL、MinIO 和合成 PDF，替换 SDK 提取与图片推理。普通 pytest 不指定专用实验配置时跳过这组测试。准备条件、并发故障注入、回收检查及未覆盖范围见 [cluster 实验](cluster.md)。
 
