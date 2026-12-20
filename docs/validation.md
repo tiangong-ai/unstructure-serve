@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
+lastReviewedCommit: a80e9f8a74eaccb7ecc3504f6815074c528170c3
 ---
 
 # 开发验证与验收范围
@@ -25,6 +25,8 @@ lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
 持续负载入口 `tests/cluster_sustained.py` 也须单独授权，准备步骤见[脱敏论文分档测试](cluster.md#脱敏论文分档测试)。`.venv/bin/python -m pytest tests/test_cluster_sustained.py -q` 在离线环境检查采样失效、输入限制、窗口截止和排空统计。真实验收另核对所有任务的终态、重试、节点归属与下游分块，检查同一时段生产提交、回收及暂存的变化。
 
 改动 cluster 时，在独立工作树运行 `uv sync --locked --group dev` 和 `.venv/bin/python tests/cluster_lab.py`。使用独立的本机 Redis、双 HTTP 节点、Celery 工作进程和合成 PDF，替换模型、下游分发及就绪探针。覆盖三个接口、丢失回执、节点失联、优先级、幂等、迟到结果与保留期。见 [cluster 实验](cluster.md)。
+
+调整[调度周期](cluster.md#调度周期)后检查两条队列从空闲到排队、仅在途和终态的切换，确认最后一份结果可取、窗口释放。真实对照时逐对核对输入摘要，轮换两条链路的运行顺序。记录批次总页数、含尾单耗时、模型让行、任务创建至节点完成耗时和客户端总耗时；后两者之差含网络与客户端查单，不能单独归因于 Redis。
 
 公开环境模板的单卡、三卡和四卡 Compose 配置须选择当前默认模型镜像，避免模板覆盖到旧标签；配置测试不要求启动 Docker daemon 或 GPU。视觉回归区分完整但无内容与未闭合推理：后者在端点间可切换，耗尽后不保存失败图片的成功检查点，恢复时复用已完成解析/图片并重试缺失图片。
 

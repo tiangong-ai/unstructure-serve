@@ -170,6 +170,18 @@ def test_idempotency_and_access(gateway):
     assert sci.get("/tasks/" + next(iter(ids)) + "/result").status_code == 409
 
 
+def test_dispatch_work_tracks_both_queues_and_inflight_only(gateway):
+    q, d, sci, jjj = gateway
+    assert q.dispatch_work() == ([], False)
+    for client, urgent in ((sci, False), (jjj, True)):
+        jid = post(client, "one", urgent=urgent).json()["task_id"]
+        assert q.dispatch_work() == ([], True)
+        job = q.claim(d.nodes.nodes)
+        assert q.dispatch_work() == ([jid], False)
+        q.update(job, state="SUCCESS")
+        assert q.dispatch_work() == ([], False)
+
+
 def test_priority_capacity_and_drain(gateway):
     q, d, sci, jjj = gateway
     for i in range(6):

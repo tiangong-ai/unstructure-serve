@@ -198,23 +198,27 @@ class Dispatcher:
         q = self.q
         pending = {}
         next_poll = {}
-        probe_at = gc_at = 0
+        probe_at = gc_at = heartbeat_at = 0
         with ThreadPoolExecutor(
             max_workers=min(64, 4 + sum(n["slots"] for n in self.nodes.nodes.values()))
         ) as pool:
             while not stop.is_set():
                 now = time.monotonic()
+                tick = 0.15
                 try:
                     for key, future in list(pending.items()):
                         if future.done():
                             del pending[key]
                             try:
-                                future.result()
+                                result = future.result()
                             except Exception as exc:
                                 log.warning(
                                     "Gateway operation interrupted (%s)", type(exc).__name__
                                 )
-                            next_poll[key] = now + 0.5
+                                result = None
+                            # Faster completion detection only for acknowledged, online jobs.
+                            online = result and result.get("remote") and not result.get("offline")
+                            next_poll[key] = now + (0.2 if online else 0.5)
                     if now >= probe_at:
                         for name in self.nodes.nodes:
                             pending[("probe", name)] = pool.submit(self.probe, name)
@@ -223,16 +227,20 @@ class Dispatcher:
                         if "gc" not in pending:
                             pending["gc"] = pool.submit(q.collect)
                         gc_at = now + 30
-                    active = q.db.hkeys(q.prefix + "active")
+                    active, waiting = q.dispatch_work()
+                    if active or waiting:
+                        tick = 0.05
                     next_poll = {key: v for key, v in next_poll.items() if key in active}
                     for jid in active:
                         if jid not in pending and now >= next_poll.get(jid, 0):
                             pending[jid] = pool.submit(self.advance, q.get(jid))
-                    nodes = self.healthy()
+                    nodes = self.healthy() if waiting else {}
                     while nodes and not stop.is_set() and (job := q.claim(nodes)):
                         pending[job["id"]] = pool.submit(self.advance, job)
-                    q.db.set(q.prefix + "dispatch", "1", ex=5)
+                    if now >= heartbeat_at:
+                        q.db.set(q.prefix + "dispatch", "1", ex=5)
+                        heartbeat_at = now + 1
                 except (RedisError, Conflict):
                     log.warning("Scheduler unavailable, retrying")
                     stop.wait(1)
-                stop.wait(0.15)
+                stop.wait(tick)

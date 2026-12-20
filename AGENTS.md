@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
+lastReviewedCommit: a80e9f8a74eaccb7ecc3504f6815074c528170c3
 ---
 
 # TianGong AI Unstructure Serve 代理说明
@@ -24,6 +24,8 @@ lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
 [cluster 隔离实验](docs/cluster.md) 使用独立 Redis 命名空间和私有输入暂存目录。调度器按整份文件选择节点，节点复用现有 API、Celery 和本地检查点。改动 `src/cluster/` 后运行 `.venv/bin/python tests/cluster_lab.py`，需要本机 redis-server。测试与生产的队列、节点、工作目录和凭证严格分开。真实模型验收需另行获准，单独报告。
 
 持续负载用 [脱敏论文分档测试](docs/cluster.md#脱敏论文分档测试) 的独立客户端。先确认脱敏、外部采样与 worker 逐请求让行均有效。按固定时窗比较完成页数，排空与下游校验通过才可升档。实验文件不得进仓库或业务入库流程。
+
+直连与网关按固定工作量对照时，须固定输入顺序、节点容量和模型并发，把排空算入耗时。生产共享和暂停提交时的结果分开统计。改调度周期时复核空队列、仅有在途任务、普通与紧急排队、失联重试和心跳。
 
 GPUStack 应用可按主机配置共享解析池。使用 `deploy/manage.sh` 的 app4 或 workers4，核对本机 `MINERU_PARSE_SLOTS` 与 `MINERU_PARSE_POOL_THREADS`。缩容前排空任务并用旧配置停止旧组，清理多余的 PM2 进程。参见[部署与恢复](docs/mineru_4_upgrade_usage.md)。
 

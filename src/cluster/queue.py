@@ -166,6 +166,14 @@ class Queue:
             raise Conflict
         return self.retry(job, window, resume=ticket)
 
+    def dispatch_work(self):
+        # Only a hint for this tick. claim() still arbitrates priority and capacity.
+        with self.db.pipeline(transaction=False) as p:
+            p.hkeys(self.prefix + "active")
+            p.exists(self.prefix + "urgent", self.prefix + "normal")
+            active, waiting = p.execute()
+        return active, bool(waiting)
+
     def claim(self, nodes):
         # Watch the queues and reservations together. No HTTP while holding a transaction.
         queues = [self.prefix + p for p in ("urgent", "normal")]
