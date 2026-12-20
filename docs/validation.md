@@ -10,8 +10,8 @@ whenToUpdate: "When governance commands, entrypoints or validation requirements 
 checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
-lastReviewedAt: 2026-10-12
-lastReviewedCommit: f454ed87411bec0a795778b3a521f3baf94d5b0f
+lastReviewedAt: 2026-12-20
+lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 ---
 
 # 开发验证与验收范围
@@ -19,6 +19,8 @@ lastReviewedCommit: f454ed87411bec0a795778b3a521f3baf94d5b0f
 所有命令在仓库根目录执行。本文件供开发运维使用，不经服务文档路由提供。原始 PDF、凭证、任务记录和测试输出保存在私有目录；公共文档只保留验证方法、适用条件和结论边界。
 
 ## 常规检查
+
+改动 cluster 时，另在独立工作树运行 `uv sync --locked --extra cluster` 和 `.venv/bin/python tests/cluster_lab.py`。测试使用真实临时 PostgreSQL、MinIO 和合成 PDF，替换 SDK 提取与图片推理。普通 pytest 不指定专用实验配置时跳过这组测试。准备条件、并发故障注入、回收检查及未覆盖范围见 [cluster 实验](cluster.md)。
 
 公开环境模板的单卡、三卡和四卡 Compose 配置须选择当前默认模型镜像，避免模板覆盖到旧标签；配置测试不要求启动 Docker daemon 或 GPU。视觉回归区分完整但无内容与未闭合推理：后者在端点间可切换，耗尽后不保存失败图片的成功检查点，恢复时复用已完成解析/图片并重试缺失图片。
 

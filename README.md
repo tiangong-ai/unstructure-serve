@@ -10,11 +10,13 @@ whenToUpdate: "When the documented entrypoints or operational contracts change."
 checkPaths:
   - deploy/**
   - src/services/vision_health.py
-lastReviewedAt: 2026-10-09
-lastReviewedCommit: 0f51dbd
+lastReviewedAt: 2026-12-20
+lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 ---
 
 # TianGong AI Unstructure Serve
+
+[单入口与共享队列实验](docs/cluster.md) 在独立环境显式启动。下文仍描述现有应用，默认启动方式和模型端点不变。
 
 GPUStack 托管部署先读 [共享模型与应用配置](docs/gpustack-workers.md)：各应用节点使用同一份 main，模型由 GPUStack 管理，应用采用 `app4` + `ordinary`。下方 AI 指令中的原生 model/model4 操作只适用于本项目自己管理模型容器的部署，不能用于接管 GPUStack 中的模型。
 

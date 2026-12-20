@@ -1,6 +1,6 @@
 ---
-lastReviewedAt: 2026-10-31
-lastReviewedCommit: aab8eda118cde63a3ecd9e790e9115cb3442e3cd
+lastReviewedAt: 2026-12-20
+lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 docType: runbook
 scope: repo
 status: current
@@ -17,6 +17,8 @@ checkPaths:
 ---
 
 # 两段式 MinerU + 视觉任务
+
+下文适用于原有部署。[独立集群实验](cluster.md) 复用表单、优先级与结果格式，另有按调用方授权、幂等回执和阶段租约。两套任务 ID 分开保存与查询。
 
 > 新批次使用[统一批量客户端](batch-processing.md)：`--mode parse` 为普通纯解析，`--mode images` 为普通图片增强，`--mode two-stage` 为分阶段图片增强。默认在途 2，JSON 落盘并保存任务记录；旧脚本仅保留兼容续跑。
 

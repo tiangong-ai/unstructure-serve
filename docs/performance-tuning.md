@@ -1,6 +1,6 @@
 ---
-lastReviewedAt: 2026-10-12
-lastReviewedCommit: f454ed87411bec0a795778b3a521f3baf94d5b0f
+lastReviewedAt: 2026-12-20
+lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 docType: runbook
 scope: repo
 status: current
@@ -17,6 +17,8 @@ checkPaths:
 ---
 
 # MinerU 服务调优指南（仓库开发文档）
+
+[cluster 实验](cluster.md) 将文件窗口、节点接单数与阶段执行并发分开计量。记录输入页数、实际提交数、图片分波数、阶段重试、唯一结果数和两类等待时长。模拟推理计时只用于比较调度链路，不据此修改在线槽数或 GPUStack。
 
 本文件作为开发运维文档提交 Git，但不通过 FastAPI、llms.txt 或服务文档路由暴露。运行凭证、原始文档和实测输出仍保持私有；不得通过通用静态目录挂载仓库。
 

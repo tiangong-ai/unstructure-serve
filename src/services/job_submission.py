@@ -1,5 +1,6 @@
 """Durable API submission and queue routing; broker messages contain only IDs."""
 
+from contextvars import ContextVar
 from pathlib import Path
 import tempfile
 
@@ -8,6 +9,9 @@ from starlette.concurrency import run_in_threadpool
 
 from src.services import job_store
 from src.utils.upload_io import persist_upload
+
+# Set only by the separate cluster ASGI application, scoped to one authenticated request.
+request_backend = ContextVar("request_backend", default=None)
 
 
 def publish_record(record):
@@ -61,6 +65,9 @@ def _create_and_publish(upload, mode, options, idempotency_key):
 
 
 async def submit_upload(upload, mode, options, idempotency_key):
+    backend = request_backend.get()
+    if backend is not None:
+        return await run_in_threadpool(backend.submit, upload, mode, options, idempotency_key)
     try:
         return await run_in_threadpool(_create_and_publish, upload, mode, options, idempotency_key)
     except job_store.JobConflict as exc:
@@ -76,6 +83,9 @@ def durable_status(task_id):
 
 
 def durable_payload(task_id):
+    backend = request_backend.get()
+    if backend is not None:
+        return backend.payload(task_id)
     if job_store.find_job(task_id) is None:
         return None
     with job_store.stage_lock(task_id, "lifetime", shared=True):

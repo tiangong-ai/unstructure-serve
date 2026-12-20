@@ -1,7 +1,7 @@
 version: 1
 layout: repo
-lastReviewedAt: "2026-12-19"
-lastReviewedCommit: "2200a572eae632efc8949f54bf7512fd133244cb"
+lastReviewedAt: "2026-12-20"
+lastReviewedCommit: "867fd188f9f605b68edd0a22478cdbd11d664abb"
 repo:
   id: unstructure-serve
 routing:
@@ -11,7 +11,7 @@ routing:
     api:
       paths: [src/main.py, src/routers/**, src/models/**]
     processing:
-      paths: [src/services/**, src/utils/**]
+      paths: [src/services/**, src/utils/**, src/cluster/**]
     batch:
       paths: [src/scripts/**]
     deployment:
@@ -27,6 +27,22 @@ freshness:
   warn_after_days: 90
   critical_after_days: 180
 rules:
+  - id: unstructure-serve-cluster
+    scope: repo
+    repo: unstructure-serve
+    triggers:
+      - path: src/cluster/**
+        kind: processing
+      - path: tests/*cluster*.py
+        kind: validation
+      - path: deploy/cluster-lab.cfg
+        kind: deployment
+    requiredDocs:
+      - path: docs/cluster.md
+        mode: review_or_update
+      - path: docs/validation.md
+        mode: review_or_update
+    reason: Keep the opt-in cluster isolated from the default application and live model tests.
   - id: unstructure-serve-governance
     scope: repo
     repo: unstructure-serve

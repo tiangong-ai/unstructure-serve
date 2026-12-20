@@ -27,6 +27,18 @@ def create(source, key="same-request", **options):
     )
 
 
+def test_cluster_workspace_never_replaces_local_store(tmp_path: Path):
+    local = job_store.store_root()
+    private = tmp_path / "cluster"
+    with pytest.raises(RuntimeError):
+        with job_store.isolated_workspace(private):
+            assert job_store.store_root() == private
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                assert pool.submit(job_store.store_root).result() == local
+            raise RuntimeError("worker failed")
+    assert job_store.store_root() == local
+
+
 def test_concurrent_same_request_gets_one_durable_job(store):
     with ThreadPoolExecutor(max_workers=4) as pool:
         ids = list(pool.map(lambda _: create(store)["job_id"], range(8)))

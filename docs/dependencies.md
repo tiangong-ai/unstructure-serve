@@ -12,11 +12,13 @@ checkPaths:
   - uv.lock
   - .python-version
   - deploy/mineru-vllm/Dockerfile
-lastReviewedAt: 2026-12-19
-lastReviewedCommit: 2200a572eae632efc8949f54bf7512fd133244cb
+lastReviewedAt: 2026-12-20
+lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 ---
 
 # 依赖与 Python 维护
+
+[隔离集群](cluster.md) 单独执行 `uv sync --locked --extra cluster`，增加 psycopg（含 binary）和 boto3。默认应用无需该 extra。实验专用 PostgreSQL 和 S3 兼容服务独立运行，测试通过本机 Docker 启动临时实例。
 
 本文件供开发维护使用，不通过服务文档路由提供。应用版本以 `.python-version`、`pyproject.toml` 和 `uv.lock` 为准；模型环境以 `deploy/mineru-vllm/Dockerfile` 及实际镜像为准。
 

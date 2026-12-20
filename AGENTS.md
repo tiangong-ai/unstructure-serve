@@ -10,8 +10,8 @@ whenToUpdate: "When governance commands, entrypoints or validation requirements 
 checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
-lastReviewedAt: 2026-10-12
-lastReviewedCommit: f454ed87411bec0a795778b3a521f3baf94d5b0f
+lastReviewedAt: 2026-12-20
+lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 ---
 
 # TianGong AI Unstructure Serve 代理说明
@@ -20,6 +20,8 @@ lastReviewedCommit: f454ed87411bec0a795778b3a521f3baf94d5b0f
 
 
 ## 文档治理
+
+新增的 [cluster 隔离实验](docs/cluster.md) 使用独立进程、数据库、对象桶和测试凭证。默认服务保持原 Celery 模式。改动 `src/cluster/` 要运行 `python tests/cluster_lab.py`，不得借用生产队列、模型、样本、凭证或工作目录。隔离验证与真实推理验收分开报告。
 
 GPUStack 应用可按主机配置共享解析池。使用 `deploy/manage.sh` 的 app4 或 workers4，核对本机 `MINERU_PARSE_SLOTS` 与 `MINERU_PARSE_POOL_THREADS`。缩容前排空任务并用旧配置停止旧组，清理多余的 PM2 进程。参见[部署与恢复](docs/mineru_4_upgrade_usage.md)。
 
