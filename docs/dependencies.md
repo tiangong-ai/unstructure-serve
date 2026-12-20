@@ -12,11 +12,25 @@ checkPaths:
   - uv.lock
   - .python-version
   - deploy/mineru-vllm/Dockerfile
-lastReviewedAt: 2026-12-20
-lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
+lastReviewedAt: 2026-12-21
+lastReviewedCommit: 1c8a815f264e8a6319e669763d85ad54c46a3509
 ---
 
 # 依赖与 Python 维护
+
+## SCI 普通 PDF 的独立解析环境
+
+在应用根目录执行以下步骤，保留原有 `.venv` 和模型目录。只在承接新版任务的 CPU 解析节点安装。
+
+```bash
+uv venv --python .venv/bin/python .venv-sci446
+uv pip install --python .venv-sci446/bin/python -r deploy/sci446-requirements.txt
+uv pip check --python .venv-sci446/bin/python
+```
+
+安装后逐个平滑重载普通结果合并进程和共享解析进程。先验证两页 PDF、表格、原页码与结果重读，再允许 SCI 提交端启用新任务。仅 normal、parse、advanced、chunk_type 和 return_txt 均开启、文件名为 `sci-v2-<实际文件 SHA256>.pdf` 时选择独立解释器。该约定用于版本选择，鉴权和配额仍由网关处理。urgent 和普通旧文件名继续走默认环境。
+
+独立进程校验 MinerU 4.4.6、DocVortex 0.8.13 和 mineru-vl-utils 2.0.9，关闭长页分页，复用现有 GPUStack 和解析槽位。通过原始结果下载接口读取 `sci_profile=mineru-4.4.6/sci-v2`、页码、类型和来源序号。旧轮询序列化会丢弃扩展字段。版本或正文校验失败时保留错误，不自动降级。回退先停发新标记，所有已标记任务及其重试结束前保留双版本读取和执行能力。
 
 [隔离集群](cluster.md) 复用应用已有的 Redis、Celery 和 HTTPX 依赖。执行 `uv sync --locked --group dev`，实验回归需要 PATH 中的 redis-server。运行时分别配置网关 Redis 命名空间和各节点的独立 Celery 队列。
 

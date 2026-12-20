@@ -10,6 +10,7 @@ import tempfile
 import uuid
 
 from src.services import job_store as store
+from src.services import sci_runner
 from src.services.gpu_scheduler import run_isolated_call
 from src.services.mineru_service_full import parse_doc
 from src.services.mineru_with_images_service import (
@@ -97,6 +98,9 @@ def _execution_profile(record):
         # model name. No client can infer that change from a model alias alone.
         "model_revision": os.getenv("MINERU_EXECUTION_PROFILE_REVISION", ""),
     }
+    if sci_runner.selected(record):
+        details.update(sci_runner.VERSIONS)
+        details.update(sci_profile=sci_runner.PROFILE, long_page_pagination="off")
     if record["mode"] != "parse":
         provider, model = vision_service._normalize_request_overrides(
             options.get("vision_provider"), options.get("vision_model")
@@ -260,7 +264,7 @@ def ensure_parsed(ref):
             "two-stage": "MINERU_TWO_STAGE_HARD_TIMEOUT_SECONDS",
         }[record["mode"]]
         response = run_isolated_call(
-            _parse_input,
+            sci_runner.parse_isolated if sci_runner.selected(record) else _parse_input,
             source,
             attempt,
             hard_timeout=float(os.getenv(timeout_key, default_timeout)),
@@ -446,7 +450,16 @@ def assemble(ref):
             return_txt=bool(options.get("return_txt")),
         )
         payload = {"result": [item.model_dump() for item in items], "txt": txt}
-        if record["mode"] == "parse":
+        if sci_runner.selected(record):
+            from src.services.sci_structure import project_structure
+
+            rows = [b for b in project_structure(content) if b["text"].strip()]
+            if not rows or [(r["page_number"], r["text"]) for r in rows] != [
+                (b.page_number, b.text) for b in items if b.text.strip()
+            ]:
+                raise ValueError("SCI projection and ordinary content disagree")
+            payload.update(result=rows, sci_profile=sci_runner.PROFILE)
+        elif record["mode"] == "parse":
             for item in payload["result"]:
                 if item.get("type") == "image":
                     item["type"] = None

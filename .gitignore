@@ -161,3 +161,4 @@ download_models_hf.py
 
 # Local documentation reports
 .docpact/runs/
+/.venv-sci446/

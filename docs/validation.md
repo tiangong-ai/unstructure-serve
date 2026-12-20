@@ -10,8 +10,8 @@ whenToUpdate: "When governance commands, entrypoints or validation requirements 
 checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
-lastReviewedAt: 2026-12-20
-lastReviewedCommit: 35430b86a5ea2a4a217e23d6f9d4ab4f4e226891
+lastReviewedAt: 2026-12-21
+lastReviewedCommit: 1c8a815f264e8a6319e669763d85ad54c46a3509
 ---
 
 # 开发验证与验收范围

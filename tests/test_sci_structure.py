@@ -2,6 +2,18 @@ from copy import deepcopy
 
 from src.services.content_projection import project_legacy_content
 from src.services.sci_structure import project_structure
+from src.services.sci_runner import selected
+
+
+def test_only_versioned_normal_pdf_with_correct_digest():
+    opts = dict(backend="advanced", priority="normal", chunk_type=True, return_txt=True)
+    sha = "0" * 64
+    record = dict(mode="parse", source_sha256=sha, source=f"input/sci-v2-{sha}.pdf", options=opts)
+    assert selected(record)
+    assert not selected(dict(record, source_sha256="1" * 64))
+    assert not selected(dict(record, source="input/original.pdf"))
+    assert not selected(dict(record, mode="images"))
+    assert not selected(dict(record, options=dict(opts, priority="urgent")))
 
 
 def test_projection_preserves_legacy_evidence_and_omits_paths():
