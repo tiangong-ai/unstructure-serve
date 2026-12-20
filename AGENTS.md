@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: a80e9f8a74eaccb7ecc3504f6815074c528170c3
+lastReviewedCommit: 18c44dfa31169e76e7baf5ceebdbc3720270ba99
 ---
 
 # TianGong AI Unstructure Serve 代理说明
@@ -22,6 +22,8 @@ lastReviewedCommit: a80e9f8a74eaccb7ecc3504f6815074c528170c3
 ## 文档治理
 
 [cluster 隔离实验](docs/cluster.md) 使用独立 Redis 命名空间和私有输入暂存目录。调度器按整份文件选择节点，节点复用现有 API、Celery 和本地检查点。改动 `src/cluster/` 后运行 `.venv/bin/python tests/cluster_lab.py`，需要本机 redis-server。测试与生产的队列、节点、工作目录和凭证严格分开。真实模型验收需另行获准，单独报告。
+
+共享入口的客户端窗口按调用方独立计算。节点显式配置 urgent 名额时，两级任务各自计数，不互借。变更调度时验证两种占满顺序、在途任务跨版本接续及回执隔离。
 
 持续负载用 [脱敏论文分档测试](docs/cluster.md#脱敏论文分档测试) 的独立客户端。先确认脱敏、外部采样与 worker 逐请求让行均有效。按固定时窗比较完成页数，排空与下游校验通过才可升档。实验文件不得进仓库或业务入库流程。
 

@@ -291,6 +291,85 @@ def test_reserved_urgent_capacity_and_drain(gateway, monkeypatch):
     assert q.claim(d.healthy()) is None
 
 
+@pytest.mark.parametrize("first", ["normal", "urgent"])
+def test_independent_windows_and_reservations(gateway, first):
+    from collections import Counter
+    from io import BytesIO
+    from fastapi import UploadFile
+    from src.cluster.queue import Full
+
+    q, *_ = gateway
+    limits = {"normal": [10, 8, 2], "urgent": [6, 5, 2]}
+    names = ["140", "141", "148"]
+    nodes = {
+        name: dict(url=name, normal=n, urgent=u, slots=n + u)
+        for name, n, u in zip(names, *limits.values())
+    }
+    legacy = {name: dict(url=name, normal=n, slots=n) for name, n in zip(names, limits["normal"])}
+
+    def submit(priority, key):
+        caller, mode = ("jjj", "two-stage") if priority == "urgent" else ("sci", "parse")
+        upload = UploadFile(BytesIO(b"fixture"), filename="sample.pdf")
+        return q.submit(
+            caller,
+            mode,
+            key,
+            upload,
+            upload.filename,
+            dict(priority=priority),
+            sum(limits[priority]),
+        )
+
+    groups = {}
+    for priority in (first, "normal" if first == "urgent" else "urgent"):
+        size = sum(limits[priority])
+        for i in range(size):
+            submit(priority, str(i))
+        with pytest.raises(Full):
+            submit(priority, "extra")
+        # Existing normal reservations were created before enabling separate quotas.
+        cfg = legacy if first == priority == "normal" else nodes
+        jobs = groups[priority] = [q.claim(cfg) for _ in range(size)]
+        assert all(j["priority"] == priority for j in jobs)
+        assert Counter(j["node"] for j in jobs) == dict(zip(names, limits[priority]))
+    for priority, jobs in groups.items():
+        q.retry(jobs[0], 0)
+        assert q.claim(nodes)["id"] == jobs[0]["id"]
+        q.update(jobs[1], state="SUCCESS")
+        submit(priority, "extra")
+        assert q.claim(nodes)["node"] == jobs[1]["node"]
+    assert q.db.hlen(q.prefix + "active") == 33
+
+
+def test_no_borrowing_or_head_of_line_blocking(gateway, monkeypatch):
+    q, d, sci, jjj = gateway
+    for name in d.nodes.nodes:
+        d.probe(name)
+    monkeypatch.setitem(d.nodes.nodes["beta"], "drain", True)
+    monkeypatch.setitem(d.nodes.nodes["alpha"], "normal", 1)
+    monkeypatch.setitem(d.nodes.nodes["alpha"], "urgent", 1)
+    nodes = d.healthy()
+    for key in ("1", "2"):
+        post(jjj, key, "two_stage", urgent=True)
+    urgent = q.claim(nodes)
+    assert q.claim(nodes) is None
+    for key in ("1", "2"):
+        post(sci, key)
+    assert q.claim(nodes)["priority"] == "normal"
+    q.update(urgent, state="SUCCESS")
+    assert q.claim(nodes)["priority"] == "urgent"
+    assert q.claim(nodes) is None
+
+
+@pytest.mark.parametrize("urgent", [True, -1, 1, 2.5])
+def test_invalid_partition(lab, urgent):
+    from src.cluster.dispatch import Nodes
+
+    cfg, *_ = lab
+    with pytest.raises(ValueError):
+        Nodes(dict(cfg, nodes={"alpha": dict(cfg["nodes"]["alpha"], urgent=urgent)}))
+
+
 def test_bound_input_and_destination(gateway, monkeypatch):
     from src.cluster.queue import Unavailable
 
@@ -341,12 +420,26 @@ def test_redis_outcome_unknown_preserves_committed_input(gateway, monkeypatch):
         raise ConnectionError
 
     monkeypatch.setattr(q, "_enqueue", lost)
-    assert post(sci, "uncertain").status_code == 503
+    reply = post(sci, "uncertain")
     jid = sci.get("/receipts/parse", headers={"Idempotency-Key": "uncertain"}).json()["task_id"]
+    assert reply.json()["task_id"] == jid
     assert (q.root / jid / "source").exists()
     monkeypatch.setattr(q, "_enqueue", enqueue)
     assert post(sci, "uncertain").json()["task_id"] == jid
     assert q.db.zcard(q.prefix + "normal") == 1
+
+
+def test_no_ack_without_receipt(gateway, monkeypatch):
+    from redis import ConnectionError
+
+    q, _, _, jjj = gateway
+
+    def disconnected(*args):
+        raise ConnectionError
+
+    monkeypatch.setattr(q, "_enqueue", disconnected)
+    assert post(jjj, "missing", "two_stage", urgent=True).status_code == 503
+    assert q.db.zcard(q.prefix + "urgent") == 0
 
 
 def test_outage_without_alternative_and_missing_result(gateway, monkeypatch):

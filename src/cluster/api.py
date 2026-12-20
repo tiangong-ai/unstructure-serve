@@ -225,7 +225,11 @@ def create_app(queue, nodes, clients):
         policy = request_backend.get().policy
         ok = bool(
             queue.db.exists(queue.prefix + "dispatch")
-            and any(cfg["normal"] or policy["urgent"] for cfg in available.values())
+            and any(
+                (cfg["normal"] and not policy.get("require_urgent"))
+                or (policy["urgent"] and cfg.get("urgent", cfg["slots"]))
+                for cfg in available.values()
+            )
         )
         return JSONResponse(
             {"status": "ready" if ok else "not_ready", "parse": ok, "images": ok},

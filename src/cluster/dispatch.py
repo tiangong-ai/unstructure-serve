@@ -37,8 +37,18 @@ class Nodes:
                 or url.scheme not in ("http", "https")
                 or url.path not in ("", "/")
                 or not node["token"]
+                or type(node["slots"]) is not int
+                or type(node["normal"]) is not int
                 or node["slots"] < 1
                 or not 0 <= node["normal"] <= node["slots"]
+                or (
+                    "urgent" in node
+                    and (
+                        type(node["urgent"]) is not int
+                        or node["urgent"] < 0
+                        or node["normal"] + node["urgent"] != node["slots"]
+                    )
+                )
                 or url.netloc.lower() in addresses
             ):
                 raise ValueError("Invalid node")
@@ -181,7 +191,7 @@ class Dispatcher:
                 self.nodes.failover
                 and job["generation"] == 0
                 and any(
-                    name != node and (job["priority"] == "urgent" or cfg["normal"])
+                    name != node and cfg.get(job["priority"], cfg["slots"])
                     for name, cfg in self.healthy().items()
                 )
             ):

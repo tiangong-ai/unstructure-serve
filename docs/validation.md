@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: a80e9f8a74eaccb7ecc3504f6815074c528170c3
+lastReviewedCommit: 18c44dfa31169e76e7baf5ceebdbc3720270ba99
 ---
 
 # 开发验证与验收范围
@@ -19,6 +19,8 @@ lastReviewedCommit: a80e9f8a74eaccb7ecc3504f6815074c528170c3
 所有命令在仓库根目录执行。本文件供开发运维使用，不经服务文档路由提供。原始 PDF、凭证、任务记录和测试输出保存在私有目录；公共文档只保留验证方法、适用条件和结论边界。
 
 ## 常规检查
+
+独立窗口回归在 cluster_lab 中用普通 10/8/2 和紧急 6/5/2 交替先占满，验证第 21 和第 14 个请求分别受限，33 个名额可同时分配。另测旧预占、节点排空、禁止借用、重派、错误容量和 Redis 提交回包丢失。生产只以低并发合成样本核对两种身份的任务可见性、回执、结果结构和业务连续性。
 
 真实验收入口 `tests/cluster_acceptance.py` 不随 pytest 运行。使用受限 API、合成 PDF 和独立保留目录，先按[真实推理验收](cluster.md#真实推理验收)配置容量保护。升级比较要覆盖结构、页码、实际消费端清洗和分块，不能只检查 HTTP 状态或单次吞吐。
 

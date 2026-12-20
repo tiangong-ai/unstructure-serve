@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from collections import Counter
 from pathlib import Path
 import re
 import shutil
@@ -101,8 +102,13 @@ class Queue:
                 job["receipt"] = receipt
             row = self._enqueue(job, window)
         except RedisError:
-            # EXEC may have succeeded. Never remove an input on an ambiguous reply.
-            raise
+            # A lost EXEC reply may follow a durable commit. Only acknowledge
+            # this exact submission. Keep the input on an ambiguous outcome.
+            if not receipt or self.db.get(receipt) != jid:
+                raise
+            row = self.get(jid, caller)
+            if not row or row["fingerprint"] != job["fingerprint"]:
+                raise
         except BaseException:
             shutil.rmtree(folder)
             raise
@@ -180,7 +186,17 @@ class Queue:
         active = self.prefix + "active"
 
         def reserve(p):
-            owners = list(p.hvals(active))
+            owners = p.hgetall(active)
+            totals = Counter(owners.values())
+            # Read priorities from the original jobs so live reservations survive
+            # upgrades, without a second set of counters to migrate or reconcile.
+            counts = Counter()
+            if owners and any("urgent" in cfg for cfg in nodes.values()):
+                jobs = p.mget([self.key(jid) for jid in owners])
+                for name, raw in zip(owners.values(), jobs):
+                    if raw is None:
+                        raise Conflict
+                    counts[name, json.loads(raw)["priority"]] += 1
             for priority, waiting in zip(("urgent", "normal"), queues):
                 head = p.zrange(waiting, 0, 0)
                 if not head:
@@ -189,12 +205,15 @@ class Queue:
                 row = self.get(jid)
                 choices = []
                 for name, node in nodes.items():
-                    used = owners.count(name)
-                    limit = node["slots"] if priority == "urgent" else node["normal"]
+                    if "urgent" in node:
+                        used, limit = counts[name, priority], node[priority]
+                        weight = limit
+                    else:
+                        used = totals[name]
+                        limit = node["slots"] if priority == "urgent" else node["normal"]
+                        weight = node["slots"]
                     if used < limit:
-                        choices.append(
-                            (name == row.get("avoid"), used / node["slots"], -node["slots"], name)
-                        )
+                        choices.append((name == row.get("avoid"), used / weight, -weight, name))
                 if not choices:
                     continue
                 name = min(choices)[-1]

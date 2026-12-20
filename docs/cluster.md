@@ -5,19 +5,19 @@ status: current
 authoritative: true
 owner: unstructure-serve
 language: zh-CN
-whenToUse: "When testing the optional shared parse scheduler outside production."
+whenToUse: "When configuring or testing the optional shared parse scheduler."
 whenToUpdate: "When changing cluster contracts, transitions, configuration or lab tooling."
 checkPaths:
   - src/cluster/**
   - tests/*cluster*.py
   - deploy/cluster-lab.cfg
 lastReviewedAt: 2026-12-20
-lastReviewedCommit: a80e9f8a74eaccb7ecc3504f6815074c528170c3
+lastReviewedCommit: 18c44dfa31169e76e7baf5ceebdbc3720270ba99
 ---
 
 # 单入口与整份文档调度
 
-本分支为隔离实验。原服务保持现有 FastAPI、Celery、本地检查点及模型配置。网关只决定整份文件去哪个节点。各节点继续通过已配置的 GPUStack 入口使用模型。业务端的提交、回收与入库策略在各自仓库维护。
+网关只决定整份文件去哪个节点。原服务保持现有 FastAPI、Celery、本地检查点及模型配置。各节点继续通过已配置的 GPUStack 入口使用模型。业务端的提交、回收与入库策略在各自仓库维护。下文实验必须与生产隔离。
 
 ## 调度周期
 
@@ -52,16 +52,16 @@ uv sync --locked --group dev
   "retention": 86400,
   "failover": true,
   "nodes": {
-    "alpha": {"url":"http://127.0.0.1:27761","token":"<node-a>","slots":8,"normal":8},
-    "beta": {"url":"http://127.0.0.1:27762","token":"<node-b>","slots":4,"normal":2,"drain":false}
+    "alpha": {"url":"http://127.0.0.1:27761","token":"<node-a>","slots":8,"normal":5,"urgent":3},
+    "beta": {"url":"http://127.0.0.1:27762","token":"<node-b>","slots":4,"normal":3,"urgent":1,"drain":false}
   },
   "clients": {
     "<replace-with-random-sci-token>": {
-      "name":"sci","modes":["parse"],"urgent":false,"resume":true,"window":10,"max_bytes":40000000
+      "name":"sci","modes":["parse"],"urgent":false,"window":8,"max_bytes":40000000
     },
     "<replace-with-random-jjj-token>": {
-      "name":"jjj","modes":["two-stage","images"],"urgent":true,"require_urgent":true,"resume":true,
-      "window":12,"max_bytes":40000000
+      "name":"jjj","modes":["two-stage"],"urgent":true,"require_urgent":true,"require_key":true,
+      "window":4,"max_bytes":40000000
     }
   }
 }
@@ -80,7 +80,9 @@ API 只绑定回环。双 API 实验使用 27751 和 27752 各一份，再按 `d
 
 - 三个 POST 接口为 `/mineru/task`、`/mineru_with_images/task`、`/two_stage/task`。沿用原表单与 query，仍支持原来的 GET 包装、`/tasks/{id}/status` 和 `/tasks/{id}/result`。入口返回统一 ID，内部节点 ID 只用于代理。下载在原节点校验后直接转发，节点掉线时返回不可用，结果不会复制到其他节点。网关不代理同步接口。
 - 每个调用方使用独立 name。默认要求 Idempotency-Key，按调用方、模式和键隔离。相同文件名、内容与参数重试返回同一 ID，冲突为 409。上传先在网关持久化原件和参数，再以 Redis WATCH/MULTI 原子登记回执、窗口及队列。窗口含排队和执行中的任务，满时返回 429。提交不确定时按同一键查 `GET /receipts/{mode}` 或同键重试，不能换键。仅为兼容旧客户端才显式设 require_key 为 false，此时响应丢失可能导致重复。
-- 调度按 urgent 优先、同级顺序派单。先按总在途数判断准入，普通任务受 normal 限制，urgent 可以用到 slots，已在跑的任务不抢占。优先选择在途占槽比例低的可用节点。所有名额均为网关分配的整份文档额度，未计入绕过网关的请求。监控凭证须有 monitor 权限，`GET /two_stage/queue_status` 仅展示网关排队、已分配文件和各节点占用。
+- Redis 提交回包丢失时，网关核对同一回执、新建 ID、调用方及指纹，完全匹配才确认。客户端未收到 HTTP 回包时仍需用原键查回执。two-stage 的路径为 `GET /receipts/two-stage`，请求头携带原 Idempotency-Key 和原身份。
+- 节点显式配置 urgent 时，normal、urgent 是相互独立的非负整数名额，两者之和必须等于正整数 slots。按同级在途数占该级名额的比例选节点，先派 urgent。同级满时保留排队，另一等级有余量仍可派单。重启后用 active 关联原任务的优先级计算，原在途 ID 不变。移除旧策略前先排空需改归属的客户端。调度器和 API 使用相同配置。
+- 未配置节点 urgent 字段时沿用共享计数，普通任务受 normal 限制，紧急任务最多用到 slots。两种方式都不抢占已运行任务。文件名额只统计经过网关的任务，CPU、节点进程与模型仍共享。监控凭证须有 monitor 权限，`GET /two_stage/queue_status` 仅展示网关排队、已分配文件和各节点占用。
 - `GET /health` 只确认 API 进程。`GET /ready` 检查调度心跳和适合该调用方的就绪节点。调度每约 8 秒探测节点 /ready，该探测覆盖节点 API 和模型连接，不能保证全部 Celery 消费者就绪。上线前要以真实任务验收。
 - 调度器重启后根据 active 中的记录继续查询。转发回执不明确时用原节点、原代次幂等键重试。持续失联达到 outage 秒且有其他就绪节点时，默认第一次可从网关原件重新排队，优先换节点，统一 ID 不变。代次校验阻止旧结果覆盖。网络分区下可能发生重复计算。若不允许自动重算，设 failover 为 false。单次分配超过 deadline 秒、已重派后再次失联、没有候选或已明确收到失败时，按失败处理。
 - 失败后的人工恢复需要 resume 权限、独立幂等键和 `POST /tasks/{id}/resume?generation=N`。同一恢复键和代次可重试。新代次从原文件开始，每个节点只复用本机同一内部任务的检查点。已成功的任务固定回原节点取件。失联时恢复原节点和任务目录，不能把原地址改指空节点。
