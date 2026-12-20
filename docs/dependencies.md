@@ -34,6 +34,8 @@ uv pip check --python .venv-sci446/bin/python
 
 本文件供开发维护使用，不通过服务文档路由提供。应用版本以 `.python-version`、`pyproject.toml` 和 `uv.lock` 为准；模型环境以 `deploy/mineru-vllm/Dockerfile` 及实际镜像为准。
 
+图框可能同时覆盖相邻的数字表。对未旋转、原点和范围可校验的页面，在图框内连续至少四行各有多个数字且图注少了至少八个数值时，单独保留对应 PDF 文本行，标记 `origin=pdf_image_text`。该标记只说明文本来源，不保证还原原表列关系。扫描图没有可复用的文字层时仍依赖模型结果。
+
 ## 环境边界
 
 | 环境 | 当前约定 | 验证方式 |

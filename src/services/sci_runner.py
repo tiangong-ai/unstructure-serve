@@ -1,9 +1,11 @@
 """Dedicated SDK for normal SCI PDF jobs. Never load the two SDKs together."""
 
+from collections import Counter
 from importlib.metadata import version
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -58,6 +60,62 @@ def parse_isolated(source, output, *, backend):
     return result["content"], str(folder), None
 
 
+def _missing_rows(text, caption):
+    # A chart and a nearby table may share one visual box. Keep consecutive
+    # numeric lines verbatim, never guess their columns or create table HTML.
+    def numbers(value):
+        return Counter(re.findall(r"\d+(?:[.,]\d+)?", value))
+
+    group = []
+    for line in [*text.splitlines(), ""]:
+        if len(line.split()) >= 3 and numbers(line).total() >= 2:
+            group.append(line)
+            continue
+        if len(group) >= 4:
+            rows = "\n".join(group)
+            if (numbers(rows) - numbers(caption)).total() >= 8:
+                yield rows
+        group = []
+
+
+def preserve_image_rows(source, content):
+    import pypdfium2 as pdfium
+
+    result = []
+    with pdfium.PdfDocument(str(source)) as doc:
+        for item in content:
+            result.append(item)
+            if item["type"] != "image" or not item.get("bbox") or item.get("bbox_normalized"):
+                continue
+            page = doc[item["page_idx"]]
+            try:
+                w, h = page.get_size()
+                if page.get_rotation() or tuple(page.get_bbox()) != (0, 0, w, h):
+                    continue
+                left, top, right, bottom = item["bbox"]
+                if not (0 <= left < right <= w and 0 <= top < bottom <= h):
+                    continue
+                layer = page.get_textpage()
+                try:
+                    text = layer.get_text_bounded(left, h - bottom, right, h - top)
+                finally:
+                    layer.close()
+            finally:
+                page.close()
+            for rows in _missing_rows(text, "\n".join(item.get("img_caption") or [])):
+                result.append(
+                    dict(
+                        type="text",
+                        text=rows,
+                        page_idx=item["page_idx"],
+                        bbox=item["bbox"],
+                        page_size=[w, h],
+                        origin="pdf_image_text",
+                    )
+                )
+    return result
+
+
 def main(source, output):
     actual = {name: version(name) for name in VERSIONS}
     if actual != VERSIONS or os.environ.get("MINERU_LONG_PAGE_PAGINATION") != "off":
@@ -67,6 +125,7 @@ def main(source, output):
     content, folder, _ = parse_doc([source], output / "artifacts", tier="advanced")
     if not content:
         raise ValueError("No structured evidence")
+    content = preserve_image_rows(source, content)
     result = dict(versions=actual, directory=str(Path(folder).relative_to(output)), content=content)
     (output / "sci446.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf8")
 

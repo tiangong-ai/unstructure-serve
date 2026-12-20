@@ -2,7 +2,30 @@ from copy import deepcopy
 
 from src.services.content_projection import project_legacy_content
 from src.services.sci_structure import project_structure
-from src.services.sci_runner import selected
+from src.services.sci_runner import preserve_image_rows, selected
+
+
+def test_numeric_rows_inside_image_are_preserved_without_guessing_headers(tmp_path):
+    from reportlab.pdfgen.canvas import Canvas
+
+    source = tmp_path / "example.pdf"
+    page = Canvas(str(source), pagesize=(400, 400))
+    lines = [f"Series {n} {n + 100}" for n in range(10, 15)]
+    for i, line in enumerate(lines):
+        page.drawString(20, 350 - i * 20, line)
+    page.drawString(20, 40, "outside")
+    page.save()
+    item = dict(type="image", bbox=[10, 20, 240, 150], page_idx=0, img_caption=["Plot"])
+    content = preserve_image_rows(source, [item])
+    assert content[0] == item
+    row = project_structure(content)[1]
+    assert row["type"] == "text" and row["origin"] == "pdf_image_text"
+    assert row["text"].splitlines() == lines
+    assert row["page_number"] == 1
+    covered = dict(item, img_caption=lines)
+    assert preserve_image_rows(source, [covered]) == [covered]
+    normalized = dict(item, bbox_normalized=True)
+    assert preserve_image_rows(source, [normalized]) == [normalized]
 
 
 def test_only_versioned_normal_pdf_with_correct_digest():

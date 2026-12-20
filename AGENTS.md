@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-21
-lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
+lastReviewedCommit: 8d6a8c0df6cf9b0e6c505fa8255e9652597b0b5d
 ---
 
 # TianGong AI Unstructure Serve 代理说明
