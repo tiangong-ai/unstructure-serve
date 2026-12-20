@@ -14,6 +14,8 @@ def project_structure(content: list[dict]) -> list[dict]:
             continue
         row = rows[0] if rows else {"text": "", "page_number": item["page_idx"] + 1}
         row.update(type=row.get("type", kind), source_index=index)
+        if item.get("origin") == "pdf_image_text":
+            row["origin"] = item["origin"]
         for name in ("bbox", "page_size", "bbox_normalized", "text_level"):
             if name in item:
                 row[name] = item[name]
