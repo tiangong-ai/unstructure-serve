@@ -26,9 +26,16 @@ lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 uv venv --python .venv/bin/python .venv-sci446
 uv pip install --python .venv-sci446/bin/python -r deploy/sci446-requirements.txt
 uv pip check --python .venv-sci446/bin/python
+nice -n 18 ionice -c3 .venv-sci446/bin/python -I -B -m compileall -q -j 1 \
+  -x '/olefile/olefile2[.]py$' --invalidation-mode timestamp \
+  .venv-sci446/lib/python3.13/site-packages
 ```
 
-安装后逐个平滑重载普通结果合并进程和共享解析进程。先验证两页 PDF、表格、原页码与结果重读，再允许 SCI 提交端启用新任务。仅 normal、parse、advanced、chunk_type 和 return_txt 均开启、文件名为 `sci-v2-<实际文件 SHA256>.pdf` 时选择独立解释器。该约定用于版本选择，鉴权和配额仍由网关处理。urgent 和普通旧文件名继续走默认环境。
+**已部署双版本解析时，仅补缓存执行最后一条命令即可。** 每份新版 PDF 在独立解释器内处理。`-B` 允许读取已有缓存。专用环境重建或依赖改变后重新编译，保留默认应用环境、解释器启动参数和模型目录。排除 olefile 包内仅 Python 2 可用的旧文件。不要对整个应用目录、默认虚拟环境或共享 Python 安装运行此命令。
+
+使用专用解释器运行 `-B -v -c 'from mineru.backend.analysis.pdf import pipeline'`，在本机确认依赖从匹配的 pyc 加载。抽查新任务的版本、页码和合并结果。比较相同时长的原 PDF 页数、提交至完成时间、云端暂存和失败状态。仅更新缓存无需重启 API、Celery、模型或提交回收进程。回退时只删除本次新建且摘要仍匹配的缓存，保留其他缓存和源文件。
+
+首次部署或更新应用代码时，逐个停止领取任务并等在途任务结束后再重载相关合并和解析进程。PM2 的等待超时不能保护正在执行的隔离子进程。先验证两页 PDF、表格、原页码与结果重读，再允许 SCI 提交端启用新任务。仅 normal、parse、advanced、chunk_type 和 return_txt 均开启、文件名为 `sci-v2-<实际文件 SHA256>.pdf` 时选择独立解释器。该约定用于版本选择，鉴权和配额仍由网关处理。urgent 和普通旧文件名继续走默认环境。
 
 独立进程校验 MinerU 4.4.6、DocVortex 0.8.13 和 mineru-vl-utils 2.0.9，关闭长页分页，复用现有 GPUStack 和解析槽位。通过原始结果下载接口读取 `sci_profile=mineru-4.4.6/sci-v2`、页码、类型和来源序号。旧轮询序列化会丢弃扩展字段。版本或正文校验失败时保留错误，不自动降级。回退先停发新标记，所有已标记任务及其重试结束前保留双版本读取和执行能力。
 
