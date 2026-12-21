@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-21
-lastReviewedCommit: 4130ae3d527426856a6d1c8128aaa097dd7d5dd5
+lastReviewedCommit: b46d7949f235a4647dbcd384492412c96b61bb59
 ---
 
 # 开发验证与验收范围
