@@ -1,6 +1,6 @@
 ---
-lastReviewedAt: 2026-12-21
-lastReviewedCommit: 8d6a8c0df6cf9b0e6c505fa8255e9652597b0b5d
+lastReviewedAt: 2026-12-22
+lastReviewedCommit: 56df4bdd43b6ecb574346f0e61bb430771fc3ac8
 docType: runbook
 scope: repo
 status: current

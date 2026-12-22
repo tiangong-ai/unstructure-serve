@@ -5,8 +5,13 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Iterable, List, Set, Tuple
+
+from loguru import logger
+
+from src.utils import office_fonts
 
 # Common Office-style formats that LibreOffice can convert to PDF.
 CONVERTIBLE_OFFICE_EXTENSIONS: Set[str] = {
@@ -74,10 +79,53 @@ def convert_office_document_to_pdf(input_path: str) -> Tuple[str, List[str]]:
     if not src.exists():
         raise RuntimeError(f"Source file for conversion not found: {input_path}")
 
-    tmp_output_dir = Path(tempfile.mkdtemp(prefix="mineru-office-", suffix="-pdf"))
-    profile_dir = Path(tempfile.mkdtemp(prefix="mineru-lo-profile-"))
-    target_name = f"{src.stem}.pdf"
     timeout_seconds = int(os.getenv("MINERU_OFFICE_CONVERT_TIMEOUT_SECONDS", "180"))
+    deadline = time.monotonic() + timeout_seconds
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise RuntimeError("LibreOffice conversion timed out")
+        return seconds
+
+    with tempfile.TemporaryDirectory(prefix="mineru-office-") as directory:
+        work = Path(directory)
+        expected = office_fonts.embedded_text_counts(src)
+        pdf = _convert_once(libreoffice, src, work / "original", remaining())
+        if expected:
+            coverage = office_fonts.pdf_coverage(pdf, expected, remaining())
+            if coverage < office_fonts.MIN_COVERAGE:
+                logger.warning(
+                    "DOCX Han coverage {:.1%}, retrying without embedded fonts", coverage
+                )
+                retry = work / ("fallback" + src.suffix)
+                office_fonts.copy_without_font_references(src, retry)
+                pdf = _convert_once(libreoffice, retry, work / "retry", remaining())
+                coverage = office_fonts.pdf_coverage(pdf, expected, remaining())
+                if coverage < office_fonts.MIN_COVERAGE:
+                    raise RuntimeError(
+                        f"DOCX Han coverage after font retry too low ({coverage:.1%})"
+                    )
+                logger.info("DOCX Han coverage after font retry {:.1%}", coverage)
+
+        fd, final_path = tempfile.mkstemp(prefix="mineru-office-", suffix=".pdf")
+        os.close(fd)
+        try:
+            os.replace(pdf, final_path)
+        except OSError:
+            Path(final_path).unlink(missing_ok=True)
+            raise
+        return final_path, [final_path]
+
+
+def _convert_once(
+    libreoffice: str, src: Path, tmp_output_dir: Path, timeout_seconds: float
+) -> Path:
+    tmp_output_dir.mkdir()
+    profile_dir = tmp_output_dir / "profile"
+    env = os.environ.copy()
+    if office_fonts.FONT_CONFIG.is_file():
+        env.setdefault("FONTCONFIG_FILE", str(office_fonts.FONT_CONFIG))
 
     cmd = [
         libreoffice,
@@ -96,6 +144,7 @@ def convert_office_document_to_pdf(input_path: str) -> Tuple[str, List[str]]:
 
     proc = subprocess.Popen(
         cmd,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -103,40 +152,21 @@ def convert_office_document_to_pdf(input_path: str) -> Tuple[str, List[str]]:
     )
 
     try:
+        proc.communicate(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
         try:
-            stdout, stderr = proc.communicate(timeout=timeout_seconds)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            stdout, stderr = proc.communicate()
-            raise RuntimeError(
-                "LibreOffice conversion timed out after "
-                f"{timeout_seconds}s. "
-                f"Stdout: {stdout.strip()} Stderr: {stderr.strip()}"
-            )
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+        raise RuntimeError("LibreOffice conversion timed out") from None
 
-        if proc.returncode != 0:
-            raise RuntimeError(
-                "LibreOffice failed to convert Office document to PDF. "
-                f"Exit code: {proc.returncode}. "
-                f"Stdout: {stdout.strip()} Stderr: {stderr.strip()}"
-            )
-
-        converted_pdf = tmp_output_dir / target_name
-        if not converted_pdf.exists():
-            raise RuntimeError(
-                "LibreOffice conversion did not produce the expected PDF output file."
-            )
-
-        fd, final_path = tempfile.mkstemp(prefix="mineru-office-", suffix=".pdf")
-        os.close(fd)
-        shutil.move(converted_pdf, final_path)
-        return final_path, [final_path]
-    finally:
-        shutil.rmtree(tmp_output_dir, ignore_errors=True)
-        shutil.rmtree(profile_dir, ignore_errors=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"LibreOffice conversion failed with exit code {proc.returncode}")
+    converted_pdf = tmp_output_dir / f"{src.stem}.pdf"
+    if not converted_pdf.is_file():
+        raise RuntimeError("LibreOffice conversion did not produce the expected PDF output file.")
+    return converted_pdf
 
 
 def maybe_convert_office_to_pdf(input_path: str, extension: str) -> Tuple[str, List[str]]:

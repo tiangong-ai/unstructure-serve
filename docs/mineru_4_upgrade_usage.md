@@ -28,7 +28,7 @@ lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 准备 Linux、NVIDIA 驱动及 Container Toolkit、Docker Compose 2.24.4+、PM2 和 uv。Compose 需要已注册的 nvidia runtime，三卡模板要求 GPU 0/1/2 可用，四卡模板要求 GPU 0/1/2/3 可用。Python 由 uv 管理，不替换操作系统 Python。
 
 ```bash
-sudo apt install -y libmagic-dev poppler-utils libreoffice pandoc graphicsmagick
+sudo apt install -y libmagic-dev poppler-utils libreoffice fontconfig fonts-noto-cjk pandoc graphicsmagick
 uv python install 3.13.15
 uv sync --locked --group dev
 mkdir -p .secrets
@@ -40,7 +40,22 @@ cp -n .env.example .env
 
 Celery 需要 Redis；图片增强另需独立多模态服务。本仓库的 PM2 配置不负责创建这两个依赖，先确认其可用地址、认证和归属。已有服务直接复用；新建依赖按各自运维方式管理，不因本项目重启而重建共享实例。
 
-下载和验证 CPU 小模型：
+### Office 字体
+
+各解析节点在项目根目录运行 `install -d -m 700 output/office-fonts`，放入已授权的仿宋（simfang.ttf）、楷体（simkai.ttf）、仿宋_GB2312、楷体_GB2312 和方正小标宋简体。标准版和 GB2312 版可同时安装，按文档指定的字体名称匹配。目录由 Git 忽略，随部署单独保留，清理结果时排除它。缺少专用字体时可用系统 Noto CJK，也可把 Noto CJK 连同许可放入该目录。更新后刷新缓存并核对字体内部名称及实际匹配路径。
+
+```bash
+FONTCONFIG_FILE="$PWD/deploy/office-fonts.conf" fc-cache -f output/office-fonts
+for family in 仿宋 FangSong 楷体 KaiTi 仿宋_GB2312 楷体_GB2312 方正小标宋简体 宋体 黑体; do
+  FONTCONFIG_FILE="$PWD/deploy/office-fonts.conf" fc-match -f '%{family} %{file}\n' "$family"
+done
+```
+
+服务只为 LibreOffice 子进程加载 deploy/office-fonts.conf，已有 FONTCONFIG_FILE 覆盖优先。仅更新字体文件时，下次转换即生效。用包含五种字体的文档转 PDF，通过 pdftohtml -xml -fontfullname 核对各段实际字体，用 pdftotext 核对文字。别名和缺字回退保留系统匹配，替换可能改变换行与页码。
+
+当带嵌入字体的 DOCX/DOCM 文本层严重缺失时，服务仅在临时副本中解除嵌入引用重试一次。两轮共用 MINERU_OFFICE_CONVERT_TIMEOUT_SECONDS。重试后覆盖仍不足会失败，核对源文档可见内容、隐藏文字、字体和 Poppler，再决定是否恢复。回退时排空受影响的解析进程，切回原版本，再逐个恢复消费者和 API。已完成的解析检查点不会重做，要重新解析请创建新任务。
+
+### CPU 小模型
 
 ```bash
 MINERU_MODEL_SMALL_BACKEND=onnx MINERU_MODEL_ONNX_DEVICE=cpu \
