@@ -1,6 +1,6 @@
 ---
-lastReviewedAt: 2026-12-20
-lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
+lastReviewedAt: 2026-12-21
+lastReviewedCommit: 4130ae3d527426856a6d1c8128aaa097dd7d5dd5
 docType: architecture
 scope: repo
 status: current

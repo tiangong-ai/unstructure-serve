@@ -13,8 +13,8 @@ checkPaths:
   - .env.example
   - pyproject.toml
   - uv.lock
-lastReviewedAt: 2026-12-20
-lastReviewedCommit: 11813f93cee9f3e1fd2b1b25d9d576e74293a621
+lastReviewedAt: 2026-12-21
+lastReviewedCommit: 1c8a815f264e8a6319e669763d85ad54c46a3509
 ---
 
 # 部署、维护与恢复
