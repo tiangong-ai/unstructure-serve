@@ -1,6 +1,6 @@
 ---
-lastReviewedAt: 2026-12-21
-lastReviewedCommit: 4130ae3d527426856a6d1c8128aaa097dd7d5dd5
+lastReviewedAt: 2026-12-23
+lastReviewedCommit: 28c2c8587ffebf17ff9a934cef1d55eb463f0b81
 docType: architecture
 scope: repo
 status: current
@@ -49,6 +49,7 @@ flowchart LR
 - 适配层统一 CPU ONNX 策略：先以 `.env` 补充已有进程环境，再为缺失值设置 onnx/cpu；`get_mineru_config()` 惰性读取并校验 SDK 配置。所有档位在解析器执行前经过此检查，`/ready` 和持久 profile 使用同一入口。显式 gpu/auto/torch 或提前缓存的非 CPU SDK 配置会被拒绝；不改写上游配置对象，不执行设备自动探测或小模型混合调度。大模型仍通过独立 vLLM 服务使用 GPU。
 - 公开 `ParseResult.save()` 保存 MiddleJson、渲染结果与图片资产，已经没有原始 `model_output.json`。旧 dump 参数仍可调用并给出不可用警告，log 参数控制结构化产物的 debug 日志；不能通过伪造原始诊断或跳过资产保存来维持旧行为。
 - Office 转换的执行位置不同：同步在解析前转换，三个持久异步入口均在隔离的 parse 阶段转换；图中为逻辑阶段，不能据此推定提交耗时。
+- Office 字体由转换子进程读取。带嵌入字体的 DOCX/DOCM 正文至少含 128 个基本或扩展 A 区汉字时，按汉字逐字计数，取 PDF 与原稿各字出现次数的较小值之和除以原稿汉字总数。低于 85% 在独立目录和 profile 中取消字体引用重试一次，仍低于阈值就拒绝送往 MinerU。检查的单个 XML 部件上限为 32 MiB，重试 ZIP 解压总量上限为 512 MiB。阈值只筛查严重漏字，隐藏文本、重复页眉和文本框会影响判断。
 - 三个异步入口把 `job_id/generation` 投入本节点的 `queue_parse_shared`，由 `shared_parse_app` 的 solo worker 执行 `shared_parse.parse_document`。Redis 用两档优先级，`urgent=0`、`normal=9`。每个 worker 并发 1、prefetch 1，解析 late ack。优先级以空闲 worker 领取消息为准，已领取的工作不会被中断。同步解析仍直接竞争文件锁，严格顺序测试应隔离同步流量；不同节点各自使用 broker/DB 和本地持久目录。
 - 公共解析生成 manifest 后按 mode 交接，普通后续组装或增强，two-stage 执行 dispatch/vision/merge。新后续任务必须验证并使用已有解析检查点，缺失或无效即失败，恢复重新通过公共队列。队列仅传任务与图片引用。two-stage 默认每波 32 张缺失图片，用 chord 触发下一波，任务内不等待其他 Celery 任务。独立图片模型的并发与解析槽位分开。
 - 首次发布与后续交接单独记账。当前代的后续交接用 `pending/uncertain/published`，接收方可以确认交接，解析 worker 不等待后续结果。重复消息依靠代次、阶段锁和完成检查点处理。交接重试耗尽后，任务保持 STARTED，handoff 为 uncertain。初次发布前为任务及代次在本机任务目录的 `.handoffs` 持久化索引。交接恢复进程仅检查此索引，对首次发布已确认、当前代已进入 STARTED、有有效检查点且后续未确认的任务补同代交接。resume 后的新代应先从公共队列领取，仍处于 PENDING 时不依据保留的旧检查点提前交接。它不会扫描历史任务、重新解析或重发首次发布未确认的任务。也可用 `manage_jobs recover` 人工恢复同代，或在确需重新运行阶段时用 `resume` 提升代次。

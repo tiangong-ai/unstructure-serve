@@ -12,8 +12,8 @@ checkPaths:
   - uv.lock
   - .python-version
   - deploy/mineru-vllm/Dockerfile
-lastReviewedAt: 2026-12-21
-lastReviewedCommit: 1c8a815f264e8a6319e669763d85ad54c46a3509
+lastReviewedAt: 2026-12-23
+lastReviewedCommit: 28c2c8587ffebf17ff9a934cef1d55eb463f0b81
 ---
 
 # 依赖与 Python 维护
@@ -51,7 +51,7 @@ nice -n 18 ionice -c3 .venv-sci446/bin/python -I -B -m compileall -q -j 1 \
 | --- | --- | --- |
 | 应用 | Python 3.13.15、MinerU 4.2.3 基础包、DocVortex 0.6.24、mineru-vl-utils 2.0.9、CPU ONNX；Linux 应用不安装 Torch/vLLM | `uv sync --locked --group dev --check`、`uv pip check` |
 | Docker 模型 | 模板缺省 vLLM 0.21.0 配套的 Torch/CUDA，新镜像安装 MinerU 4.1.4、DocVortex 0.6.11 与 mineru-vl-utils 2.0.8；GPUStack 示例使用 vLLM 0.28.0 | 构建中的 `pip check`、容器 CUDA 计算及真实 PDF |
-| 系统工具 | LibreOffice、Poppler、Pandoc 等 | [部署检查](mineru_4_upgrade_usage.md)与 Office 回归 |
+| 系统工具 | LibreOffice、Fontconfig、Noto CJK、Poppler、Pandoc 等 | [字体配置](mineru_4_upgrade_usage.md#office-字体)与 Office 回归，pdftotext 用于中文嵌入字体校验 |
 
 四档质量是解析选项，不是安装 extras。CPU ONNX 加 Docker VLM 的应用使用基础 `mineru`；不要为了 `flash/basic/standard/advanced` 安装包含本地模型引擎的 extra。`uv.lock` 可能含其他操作系统的条件依赖，不能只搜索锁文件中的包名来判断本机是否安装。
 

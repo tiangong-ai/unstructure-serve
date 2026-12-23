@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-23
-lastReviewedCommit: 35430b86a5ea2a4a217e23d6f9d4ab4f4e226891
+lastReviewedCommit: 28c2c8587ffebf17ff9a934cef1d55eb463f0b81
 ---
 
 # 开发验证与验收范围
@@ -31,6 +31,8 @@ lastReviewedCommit: 35430b86a5ea2a4a217e23d6f9d4ab4f4e226891
 改动 cluster 时，在独立工作树运行 `uv sync --locked --group dev` 和 `.venv/bin/python tests/cluster_lab.py`。使用独立的本机 Redis、双 HTTP 节点、Celery 工作进程和合成 PDF，替换模型、下游分发及就绪探针。覆盖三个接口、丢失回执、节点失联、优先级、幂等、迟到结果与保留期。见 [cluster 实验](cluster.md)。
 
 调整[调度周期](cluster.md#调度周期)后检查两条队列从空闲到排队、仅在途和终态的切换，确认最后一份结果可取、窗口释放。真实对照时逐对核对输入摘要，轮换两条链路的运行顺序。记录批次总页数、含尾单耗时、模型让行、任务创建至节点完成耗时和客户端总耗时；后两者之差含网络与客户端查单，不能单独归因于 Redis。
+
+Office 字体验收运行 `python -m pytest tests/test_file_conversion.py`。每台节点对同一份中文嵌入字体文档核对原件哈希、转换前后汉字计数、段落和表格。另用仿宋和楷体的中英文名、两种 GB2312 版及方正小标宋简体分别检查 PDF 中各段的字体和中文内容，隔离专用字体后验证 Noto CJK 回退。统计文字覆盖不能证明版面、单位和数字准确。最后用原始 DOCX 走实际异步入口核对首尾段和正文。
 
 公开环境模板的单卡、三卡和四卡 Compose 配置须选择当前默认模型镜像，避免模板覆盖到旧标签；配置测试不要求启动 Docker daemon 或 GPU。视觉回归区分完整但无内容与未闭合推理：后者在端点间可切换，耗尽后不保存失败图片的成功检查点，恢复时复用已完成解析/图片并重试缺失图片。
 

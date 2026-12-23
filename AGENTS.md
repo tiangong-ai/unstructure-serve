@@ -11,7 +11,7 @@ checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
 lastReviewedAt: 2026-12-23
-lastReviewedCommit: 35430b86a5ea2a4a217e23d6f9d4ab4f4e226891
+lastReviewedCommit: 28c2c8587ffebf17ff9a934cef1d55eb463f0b81
 ---
 
 # TianGong AI Unstructure Serve 代理说明
@@ -95,7 +95,7 @@ GPUStack 应用可按主机配置共享解析池。使用 `deploy/manage.sh` 的
 - `parse_doc()` 使用无状态 `mineru.parser.parse`，默认 PDF `page_range=all`。零基 start/end 转成一基范围，保留源页号；返回 `(content_list, artifact_dir, None)`。先通过公开 `ParseResult.save()` 保存 MiddleJson/图片，再渲染 V1 并补齐旧字段；图片引用缺失必须失败。MinerU 4.1 已移除原始 `model_output.json` 导出；保留 `dump_debug_intermediate` 参数以兼容调用，传 true 时明确警告但不伪造诊断文件，`log_debug_intermediate` 继续控制结构化产物的 debug 日志。
 - 所有解析档位、`/ready` 和持久执行 profile 共用 `mineru_service_full.get_mineru_config()`。先以不覆盖进程环境的方式读取 `.env`，再为缺失值设置 `MINERU_MODEL_SMALL_BACKEND=onnx`、`MINERU_MODEL_ONNX_DEVICE=cpu`，最后惰性调用上游 `get_config()` 并检查实际值。显式 `gpu`、`auto` 或 `torch` 不会被静默改写，而是在进入解析器前拒绝；SDK 被提前缓存为非 CPU 配置也必须拒绝。不要引入全局 GPU 自动探测、混合调度或重置上游私有配置缓存。
 - `img_caption/img_footnote`、chart/code/index/page_footnote 映射和 bbox 单位需保持下游兼容；同时写旧命名 `_content_list.json` 供诊断。异常继续冒泡，不返回空值伪装成功。解析结果为空时，仅对所选 PDF 页文本层累计至少 32 个非空白字符的情形抛错；空白页、无文本层扫描件和非 PDF 不按这个阈值误判。
-- Office 主结果始终先经 LibreOffice 转 PDF，再使用所选 tier；每次转换使用独立 profile 并在超时后收尾。
+- Office 主结果先经 LibreOffice 转 PDF，再使用所选 tier。项目字体按部署手册放在私有 output/office-fonts，只给转换子进程加载。带嵌入字体的中文 DOCX/DOCM 按 src/utils/office_fonts.py 校验文本层，覆盖不足只在临时副本取消嵌入引用重试一次，仍不足就失败。每次转换独立 profile，共用原超时预算，不改原件或既有检查点。
 - 仅同步 `/mineru_with_images` 的 `.docx + return_txt=true` 使用额外原生 DOCX flash 分支生成 txt，result/页码仍来自 PDF。该分支图片按原文顺序插入严格可见内容 OCR，不附加 caption/footnote 或根据上下文推断实体。普通任务和 two-stage 不启用该分支。
 - `chunk_type=true` 保留 title/header/footer 和原阅读顺序，视觉增强的图片块标 image，忽略 page_number 块；普通正文/表格可能没有 type。txt 按同序拼接，标题段后两个换行，普通段后一个换行。普通响应省略 null 字段、任务失败查询返回 500；two-stage 保留 null、任务失败查询返回 200 状态体，调用方仍须检查 state。
 - 旧业务结果转换集中在 `content_projection.py`，保留 plain 与图片模式的清理后空文本、图片类型及原位增强差异；不修改 `/mineru_sci` 当前参考文献保留行为。适配层仍保存完整 MiddleJson/资产，再渲染 V1；不因上游新增 API 而采用其任务 ID、24 小时回收或同步 202 合同。
