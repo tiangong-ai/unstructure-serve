@@ -1,6 +1,5 @@
 """Cluster-only ASGI factory. Never mounts the local scheduler, Celery fallback or sync routes."""
 
-import hmac
 import json
 from pathlib import Path
 from uuid import UUID
@@ -13,6 +12,7 @@ from redis import RedisError
 
 from src.routers import mineru_task_router, mineru_with_images_task_router, two_stage_router
 from src.services.job_submission import request_backend
+from .access import resolver
 from .queue import Conflict, Full, Unavailable
 from .dispatch import Expired, Dispatcher
 
@@ -87,25 +87,7 @@ class Client:
 
 
 def create_app(queue, nodes, clients):
-    if not clients or any(
-        len(token) < 24 or not token.isascii() or not token.isprintable() or " " in token
-        for token in clients
-    ):
-        raise ValueError("Dedicated API credentials required")
-    for policy in clients.values():
-        if (
-            not policy.get("name")
-            or not policy.get("modes")
-            or not set(policy["modes"]) <= {"parse", "images", "two-stage"}
-            or min(policy["max_bytes"], policy["window"]) < 1
-            or any(
-                type(policy.get(flag, False)) is not bool
-                for flag in ("urgent", "require_key", "require_urgent", "monitor", "resume")
-            )
-            or "urgent" not in policy
-            or (policy.get("require_urgent") and not policy["urgent"])
-        ):
-            raise ValueError("Invalid API policy")
+    resolve = resolver(clients)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     bearer = HTTPBearer(auto_error=False)
 
@@ -114,21 +96,22 @@ def create_app(queue, nodes, clients):
     async def bind(request, call_next):
         auth = await bearer(request)
         if auth and auth.credentials.isascii():
-            for token, policy in clients.items():
-                if hmac.compare_digest(auth.credentials, token):
-                    if request.method == "POST" and request.url.path.endswith("/task"):
-                        length = request.headers.get("content-length", "")
-                        if not length.isascii() or not length.isdigit() or len(length) > 18:
-                            return JSONResponse(
-                                {"detail": "Content-Length required"}, status_code=411
-                            )
-                        if int(length) > policy["max_bytes"] + 1024 * 1024:
-                            return JSONResponse({"detail": "Request too large"}, status_code=413)
-                    ctx = request_backend.set(Client(queue, nodes, policy))
-                    try:
-                        return await call_next(request)
-                    finally:
-                        request_backend.reset(ctx)
+            try:
+                policy = resolve(auth.credentials)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return JSONResponse({"detail": "Access policy unavailable"}, status_code=503)
+            if policy is not None:
+                if request.method == "POST" and request.url.path.endswith("/task"):
+                    length = request.headers.get("content-length", "")
+                    if not length.isascii() or not length.isdigit() or len(length) > 18:
+                        return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+                    if int(length) > policy["max_bytes"] + 1024 * 1024:
+                        return JSONResponse({"detail": "Request too large"}, status_code=413)
+                ctx = request_backend.set(Client(queue, nodes, policy))
+                try:
+                    return await call_next(request)
+                finally:
+                    request_backend.reset(ctx)
         return JSONResponse({"detail": "Invalid credentials"}, status_code=401)
 
     async def unavailable(request: Request, exc: Exception):

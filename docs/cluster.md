@@ -11,8 +11,8 @@ checkPaths:
   - src/cluster/**
   - tests/*cluster*.py
   - deploy/cluster-lab.cfg
-lastReviewedAt: 2026-12-20
-lastReviewedCommit: 18c44dfa31169e76e7baf5ceebdbc3720270ba99
+lastReviewedAt: 2026-12-23
+lastReviewedCommit: 35430b86a5ea2a4a217e23d6f9d4ab4f4e226891
 ---
 
 # 单入口与整份文档调度
@@ -75,6 +75,39 @@ uv sync --locked --group dev
 ```
 
 API 只绑定回环。双 API 实验使用 27751 和 27752 各一份，再按 `deploy/cluster-lab.cfg` 启动隔离代理监听 27750。健康检查不应提交任务。凭证校验发生在 multipart 解析前。
+
+## 本机授权管理
+
+在网关主机使用与 API 相同的系统账号。授权文件独立于节点凭证，管理命令只需 Python 标准库。网关主配置的 `clients` 支持原有内联对象或授权文件的绝对路径字符串。内联模式只在启动时加载，旧实验脚本仍使用内联配置。
+
+在工作树外的本机私有目录初始化。下面的 `CFG` 是已有网关配置文件的路径。目录权限设为 0700。首次迁移前在原机保留私有备份。
+
+```bash
+umask 077
+PRIVATE="$(dirname "$(realpath "$CFG")")"
+STORE="$PRIVATE/access.json"
+gateway_access() {
+  .venv/bin/python -m src.cluster.access --store "$STORE" "$@"
+}
+gateway_access init --from-config "$CFG"
+gateway_access list
+```
+
+新环境使用 `gateway_access init` 创建空文件。初始化拒绝覆盖已有文件。导入保留原身份、权限和原令牌，旧密钥沿用无到期日设置。同名身份若策略不同，先确认归属。检查导入后用授权文件绝对路径字符串替换主配置的整个 `clients` 对象，保持其他字段不变。第一次启用需切换 API，先核对在途任务和原凭证。无需改动调度器或清理队列。
+
+```bash
+gateway_access create reports --out "$PRIVATE/reports.token"
+gateway_access set reports --modes parse --queue both --window 2 --max-mib 128
+gateway_access issue reports --out "$PRIVATE/reports-next.token" --days 90
+gateway_access list
+# 用新钥确认就绪、回执和取件后，将 OLD_ID 替换为 list 中的旧密钥编号。
+gateway_access revoke OLD_ID
+```
+
+- 每个独立调用方使用唯一项目名。新项目默认仅允许 `parse`、普通队列、1 份在途和 32 MiB 单件，强制幂等键，没有监控和恢复权限。可在 `create` 或 `set` 中选择 `--modes parse images two-stage` 的子集。`--queue normal` 仅普通，`both` 允许两种，`urgent` 强制加急。未传的策略项保持不变。
+- `create` 和 `issue` 仅将新密钥写入不存在的私有文件，默认有效 90 天。`list` 显示策略、编号、状态和 UTC 到期时间，无法还原密钥。原机私密交付后按项目保管密钥，勿粘贴到日志或命令行。定期按到期时间提前轮换。
+- 同项目所有密钥共用权限、任务、回执和窗口。轮换须用 `issue`，不同人员需要任务隔离时分别 `create`。吊销不可撤销，移除全部访问时须逐把吊销。已受理任务继续执行，后续查询需该项目的有效密钥。
+- 每个新请求读取同一份本地快照。命令串行写入并原子替换，无需重新加载进程。授权文件只保存令牌摘要、策略和密钥元数据。文件缺失、权限过宽或内容损坏时，带凭证的请求返回 503。检查文件属主、权限和完整性，恢复时避免重新启用已吊销的密钥。
 
 ## 请求、分配与故障恢复
 

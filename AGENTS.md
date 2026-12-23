@@ -10,8 +10,8 @@ whenToUpdate: "When governance commands, entrypoints or validation requirements 
 checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
-lastReviewedAt: 2026-12-20
-lastReviewedCommit: 18c44dfa31169e76e7baf5ceebdbc3720270ba99
+lastReviewedAt: 2026-12-23
+lastReviewedCommit: 35430b86a5ea2a4a217e23d6f9d4ab4f4e226891
 ---
 
 # TianGong AI Unstructure Serve 代理说明
@@ -20,6 +20,8 @@ lastReviewedCommit: 18c44dfa31169e76e7baf5ceebdbc3720270ba99
 
 
 ## 文档治理
+
+共享网关使用 [本机授权管理](docs/cluster.md#本机授权管理) 的 `python -m src.cluster.access`。调整鉴权时在隔离实验中验证原令牌兼容、跨项目隔离、同项目共用窗口、轮换取件、到期和吊销。令牌只在私有文件交付，不得输出或写入仓库。
 
 [cluster 隔离实验](docs/cluster.md) 使用独立 Redis 命名空间和私有输入暂存目录。调度器按整份文件选择节点，节点复用现有 API、Celery 和本地检查点。改动 `src/cluster/` 后运行 `.venv/bin/python tests/cluster_lab.py`，需要本机 redis-server。测试与生产的队列、节点、工作目录和凭证严格分开。真实模型验收需另行获准，单独报告。
 

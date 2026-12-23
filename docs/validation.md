@@ -10,8 +10,8 @@ whenToUpdate: "When governance commands, entrypoints or validation requirements 
 checkPaths:
   - .docpact/config.yaml
   - .github/workflows/docpact.yml
-lastReviewedAt: 2026-12-20
-lastReviewedCommit: 18c44dfa31169e76e7baf5ceebdbc3720270ba99
+lastReviewedAt: 2026-12-23
+lastReviewedCommit: 35430b86a5ea2a4a217e23d6f9d4ab4f4e226891
 ---
 
 # 开发验证与验收范围
@@ -19,6 +19,8 @@ lastReviewedCommit: 18c44dfa31169e76e7baf5ceebdbc3720270ba99
 所有命令在仓库根目录执行。本文件供开发运维使用，不经服务文档路由提供。原始 PDF、凭证、任务记录和测试输出保存在私有目录；公共文档只保留验证方法、适用条件和结论边界。
 
 ## 常规检查
+
+修改网关授权时用 `tests/cluster_lab.py` 覆盖旧配置导入、不同 API 实例即时生效、并行发钥、文件权限及异常拒绝。验证原任务可由同项目新密钥查询回执并下载，其他项目不可见，撤销和过期不影响其余有效密钥。见[本机授权管理](cluster.md#本机授权管理)。
 
 独立窗口回归在 cluster_lab 中用普通 10/8/2 和紧急 6/5/2 交替先占满，验证第 21 和第 14 个请求分别受限，33 个名额可同时分配。另测旧预占、节点排空、禁止借用、重派、错误容量和 Redis 提交回包丢失。生产只以低并发合成样本核对两种身份的任务可见性、回执、结果结构和业务连续性。
 

@@ -153,6 +153,121 @@ def test_node_roundtrip(gateway):
         assert not t.is_alive()
 
 
+def test_live_project_keys(gateway, tmp_path, capsys):
+    from threading import Event, Thread
+    from src.cluster.access import main
+    from src.cluster.api import create_app
+    from test_shared_parse_redis import _wait_until
+
+    q, dispatcher, old, other = gateway
+    path = tmp_path / "access.json"
+    cfg = tmp_path / "gateway.json"
+    old_token = old.headers["authorization"].split()[1]
+    policy = dict(name="sci", modes=["parse"], urgent=False, window=1, max_bytes=500000)
+    cfg.write_text(json.dumps({"clients": {old_token: policy}}))
+    cfg.chmod(0o600)
+
+    def admin(*args):
+        main(["--store", str(path), *map(str, args)])
+        return capsys.readouterr().out
+
+    admin("init", "--from-config", cfg)
+    old_id = next(iter(json.loads(admin("list"))["keys"]))
+    keyfile = tmp_path / "new.token"
+    first = create_app(q, dispatcher.nodes, str(path))
+    second = create_app(q, dispatcher.nodes, str(path))
+    with TestClient(first, headers=old.headers) as a, TestClient(second) as b:
+        jid = post(a, "before").json()["task_id"]
+        assert post(a, "different").status_code == 429
+        receipt = {"Idempotency-Key": "before"}
+        output = admin("issue", "sci", "--out", keyfile)
+        new_token = keyfile.read_text().strip()
+        b.headers["Authorization"] = "Bearer " + new_token
+        assert keyfile.stat().st_mode & 0o777 == path.stat().st_mode & 0o777 == 0o600
+        for raw in (new_token, old_token):
+            assert raw not in output + admin("list") + path.read_text()
+        assert "digest" not in admin("list")
+        assert post(b, "before").json()["task_id"] == jid
+        assert post(b, "shared").status_code == 429
+        assert post(b, "urgent", urgent=True).status_code == 403
+        assert other.get("/receipts/parse", headers=receipt).status_code == 404
+        admin("revoke", old_id)
+        assert a.get("/health").status_code == 401
+        assert b.get("/receipts/parse", headers=receipt).json()["task_id"] == jid
+        assert b.get("/tasks/" + jid + "/status").is_success
+        stop = Event()
+        thread = Thread(target=dispatcher.run, args=(stop,))
+        thread.start()
+        try:
+            assert _wait_until(lambda: q.get(jid)["state"] == "SUCCESS", 35)
+            assert "Controlled example" in b.get("/tasks/" + jid + "/result").text
+            assert a.get("/tasks/" + jid + "/result").status_code == 401
+            assert other.get("/tasks/" + jid + "/result").status_code == 404
+        finally:
+            stop.set()
+            thread.join(12)
+        admin("set", "sci", "--queue", "urgent")
+        assert post(b, "normal").status_code == 403
+        assert post(b, "urgent", urgent=True).is_success
+        assert b.get("/two_stage/queue_status").status_code == 403
+        path.chmod(0o644)
+        assert b.get("/health").status_code == 503
+        path.chmod(0o600)
+        assert b.get("/health").is_success
+        path.write_text("{")
+        assert b.get("/health").status_code == 503
+        path.unlink()
+        assert b.get("/health").status_code == 503
+
+
+def test_access_file_lifecycle(tmp_path, monkeypatch, capsys):
+    from src.cluster import access
+
+    path = tmp_path / "keys.json"
+    output = tmp_path / "client.token"
+
+    def admin(*args):
+        access.main(["--store", str(path), *map(str, args)])
+
+    admin("init")
+    resolve = access.resolver(str(path))
+    admin("create", "worker", "--out", output, "--days", "1")
+    token = output.read_text().strip()
+    assert resolve(token)["window"] == 1
+    assert not resolve(token)["urgent"]
+    assert resolve("wrong") is None
+    snapshot = path.read_bytes()
+    for cmd in [
+        ("init",),
+        ("create", "worker", "--out", tmp_path / "duplicate"),
+        ("issue", "worker", "--out", output),
+        ("issue", "missing", "--out", tmp_path / "unknown"),
+        ("set", "worker", "--window", 0),
+        ("set", "worker", "--max-mib", -1),
+        ("create", "other", "--days", 0, "--out", tmp_path / "invalid"),
+    ]:
+        with pytest.raises(SystemExit):
+            admin(*cmd)
+        assert path.read_bytes() == snapshot
+        assert output.read_text().strip() == token
+    with ThreadPoolExecutor(4) as pool:
+        files = [tmp_path / f"key-{n}" for n in range(6)]
+        list(pool.map(lambda f: admin("issue", "worker", "--out", f), files))
+    assert len(json.loads(path.read_bytes())["keys"]) == 7
+    assert all(resolve(f.read_text().strip())["name"] == "worker" for f in files)
+    admin("set", "worker", "--modes", "two-stage", "--window", 3, "--queue", "both", "--max-mib", 2)
+    assert resolve(token)["modes"] == ["two-stage"]
+    assert resolve(token)["max_bytes"] == 2 * 1024**2
+    assert resolve(token)["window"] == 3
+    assert resolve(token)["urgent"] and not resolve(token)["require_urgent"]
+    expires = next(iter(json.loads(path.read_bytes())["keys"].values()))["expires"]
+    with monkeypatch.context() as patch:
+        patch.setattr(access.time, "time", lambda: expires)
+        assert resolve(token) is None
+        assert resolve(files[0].read_text().strip()) is not None
+    assert token not in capsys.readouterr().out
+
+
 def test_idempotency_and_access(gateway):
     q, d, sci, jjj = gateway
     assert sci.get("/health", headers={"Authorization": "Bearer invalid"}).status_code == 401
