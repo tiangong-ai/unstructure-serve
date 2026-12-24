@@ -18,6 +18,8 @@ lastReviewedCommit: 867fd188f9f605b68edd0a22478cdbd11d664abb
 
 [单入口与共享队列实验](docs/cluster.md) 在独立环境显式启动。下文仍描述现有应用，默认启动方式和模型端点不变。
 
+已部署共享网关的环境可以在同源首页提供 [文档工作台](docs/cluster.md#文档工作台)。用户用项目 API Key 上传、查单、取回 JSON，也可以在页面查看调用示例。
+
 GPUStack 托管部署先读 [共享模型与应用配置](docs/gpustack-workers.md)：各应用节点使用同一份 main，模型由 GPUStack 管理，应用采用 `app4` + `ordinary`。下方 AI 指令中的原生 model/model4 操作只适用于本项目自己管理模型容器的部署，不能用于接管 GPUStack 中的模型。
 
 ## 直接复制给 AI：启动、恢复、停止整套设施

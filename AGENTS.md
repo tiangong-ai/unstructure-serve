@@ -21,6 +21,8 @@ lastReviewedCommit: 28c2c8587ffebf17ff9a934cef1d55eb463f0b81
 
 ## 文档治理
 
+[文档工作台](docs/cluster.md#文档工作台) 的静态资源在 `deploy/gateway-web/`。保持同源，只通过现有网关鉴权，不持久化密钥。修改后运行 [隔离浏览器检查](docs/validation.md#文档工作台浏览器检查)。发布静态资源不重启 API、调度器或执行节点。
+
 共享网关使用 [本机授权管理](docs/cluster.md#本机授权管理) 的 `python -m src.cluster.access`。调整鉴权时在隔离实验中验证原令牌兼容、跨项目隔离、同项目共用窗口、轮换取件、到期和吊销。令牌只在私有文件交付，不得输出或写入仓库。
 
 [cluster 隔离实验](docs/cluster.md) 使用独立 Redis 命名空间和私有输入暂存目录。调度器按整份文件选择节点，节点复用现有 API、Celery 和本地检查点。改动 `src/cluster/` 后运行 `.venv/bin/python tests/cluster_lab.py`，需要本机 redis-server。测试与生产的队列、节点、工作目录和凭证严格分开。真实模型验收需另行获准，单独报告。

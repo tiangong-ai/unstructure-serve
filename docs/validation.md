@@ -169,6 +169,12 @@ uv run python -m src.scripts.benchmark_vision \
 
 `--prompt-file` 替换默认提示词用于对照；采样由 `VLLM_VISION_*` 环境覆盖。输出目录必须新建，保存清单/图像摘要、逐请求原始响应、检查结果、token 和耗时；出现空/截断响应或检查失败时退出非零。每张图遍历每个配置端点及每个 seed，随机化执行顺序；记录分端点耗时与容量等待，不启用故障切换掩盖单端点问题。该工具直接调用图片模型，不测完整 PDF/Celery。人工复核数字归属、流程关系与遗漏，不能只凭正则通过采用更短的提示词。上下文、响应和图像均保持私有。
 
+## 文档工作台浏览器检查
+
+在安装了 Playwright 及其 Chromium 的独立开发环境运行 `python tests/browser_gateway.py`。测试在浏览器内拦截全部请求，以模拟网关检查桌面和手机布局、鉴权、拖放、模式与队列、回执恢复、相同幂等键重试、进度、下载与断开。测试不读取生产凭证，不连接真实节点。另用 `node --check deploy/gateway-web/app.js` 和 `node --check deploy/gateway-web/api.js` 校验模块语法。
+
+获准上线时，在候选入口用非敏感合成文件核对真实结果。正式切换后核对原任务 ID 能继续查询，匿名请求仍被拒绝，旧 API 和在途任务未中断。
+
 ## 文档治理检查
 
 独立仓库使用固定 docpact 0.1.9；无需父 workspace 或运行服务。

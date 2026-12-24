@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>天工解析 · 文档工作台</title>
+  <link rel="icon" href="/web/mark.svg">
+  <link rel="stylesheet" href="/web/style.css">
+  <script type="module" src="/web/app.js"></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="key" viewBox="0 0 24 24"><path d="M14 14a6 6 0 1 0-4-4l-8 8v4h4v-3h3v-2h2z"/><circle cx="16" cy="8" r="1"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="m14 2-11 12h7l-1 8 12-13h-8z"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M2 12h20M8 8h8M8 16h5"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="14" rx="2"/><path d="M16 5V4q0-2-2-2H5q-2 0-2 2v12q0 2 2 2"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</svg>
+<header><div class="wrap bar">
+  <a class="brand" href="#workspace"><img src="/web/mark.svg" alt="" width="34" height="34">天工解析</a>
+  <nav><a href="#workspace" id="workLink">解析工作台</a><a href="#api" id="docsLink">API 文档</a></nav>
+  <button id="access"><svg><use href="#key"/></svg><span>连接 API Key</span></button>
+</div></header>
+<main class="wrap">
+<section id="workspace">
+  <h1>新建解析任务</h1>
+  <p class="lead">上传文档，提取带页码的正文、表格与公式，按需生成图片描述。</p>
+  <div class="panel setup">
+    <section class="upload">
+      <h2>上传文件</h2>
+      <input type="file" id="file" hidden>
+      <button id="drop" type="button">
+        <img src="/web/papers.svg" width="216" height="124" alt="" draggable="false">
+        <strong id="filename">拖拽文件到此处</strong>
+        <span id="fileinfo">支持 PDF、Word、PPT、Excel 及图片</span>
+        <span class="pick"><svg><use href="#upload"/></svg><span id="pickLabel">选择文件</span></span>
+      </button>
+      <div class="limit"><span>每次 1 个文件，最大 128 MiB</span><button class="text" id="remove" hidden>移除文件</button></div>
+    </section>
+    <section class="settings">
+      <h2>解析设置</h2>
+      <label for="mode">解析模式</label>
+      <select id="mode">
+        <option value="parse">纯解析</option>
+        <option value="two-stage">分阶段图片增强</option>
+        <option value="images">普通图片增强</option>
+      </select>
+      <p class="hint" id="description"></p>
+      <label for="tier">解析档位</label>
+      <select id="tier">
+        <option value="advanced">高级 · Advanced</option>
+        <option value="standard">标准 · Standard</option>
+        <option value="basic">基础 · Basic</option>
+        <option value="flash">快速 · Flash</option>
+      </select>
+      <fieldset><legend>任务队列</legend>
+        <div class="switch">
+          <label><input type="radio" name="priority" value="normal" checked><svg><use href="#clock"/></svg>普通</label>
+          <label><input type="radio" name="priority" value="urgent"><svg><use href="#bolt"/></svg>加急</label>
+        </div>
+      </fieldset>
+      <button class="primary" id="start"><svg><use href="#scan"/></svg><span>开始解析</span></button>
+    </section>
+  </div>
+  <p id="warning" class="error" role="alert" hidden></p>
+  <section class="panel history">
+    <div class="row"><h2>任务记录</h2><button id="lookup"><svg><use href="#search"/></svg>查询任务</button></div>
+    <div class="empty" id="empty">
+      <svg viewBox="0 0 56 48" fill="none" aria-hidden="true"><path d="M5 38V10q0-4 4-4h13l6 6h18q4 0 4 4v22" fill="#e4ecef" stroke="#b1c1c8"/><path d="M17 23V4h19l6 6v20" fill="white" stroke="#b1c1c8"/><path d="M23 11h8m-8 5h13" stroke="#b1c1c8"/><path d="M3 22h51l-4 18q0 2-4 2H10q-4 0-4-2z" stroke="#b1c1c8" fill="#f1f6f8"/></svg>
+      <div><strong>暂无解析任务</strong><p>提交后可在这里查看进度和下载结果</p></div>
+    </div>
+    <div id="jobs" aria-live="polite"></div>
+    <p class="hint" id="historyNote" hidden>记录仅在当前页面保留。请复制任务 ID，刷新后可用同一项目的密钥查询。</p>
+  </section>
+</section>
+<section id="docs" hidden>
+  <h1>API 文档</h1>
+  <p class="lead">所有接口使用同一个项目的 API Key。示例仅使用环境变量，不含你的密钥。</p>
+  <article class="panel">
+    <h2>接入与鉴权</h2>
+    <p>服务地址 <code id="base"></code></p>
+    <p>请求头 <code>Authorization: Bearer &lt;API_KEY&gt;</code>。先检查 <code>GET /ready</code>，返回 200 后提交。401 表示密钥无效，403 表示没有对应权限。</p>
+    <h2>提交文档</h2>
+    <p>以 multipart/form-data 上传单个 <code>file</code>。默认档位 <code>advanced</code>，队列可选 <code>normal</code> 或 <code>urgent</code>。每项新任务生成独立的 <code>Idempotency-Key</code> 并保存。</p>
+    <div class="methods">
+      <p><b>纯解析</b><code>/mineru/task</code></p>
+      <p><b>分阶段图片增强</b><code>/two_stage/task</code></p>
+      <p><b>普通图片增强</b><code>/mineru_with_images/task</code></p>
+    </div>
+    <p>三个提交接口都使用 POST。分阶段模式将 <code>chunk_type</code> 和 <code>return_txt</code> 放在表单中，其他模式放在 URL 查询参数里。</p>
+    <div class="row"><h2>调用示例</h2><button id="copyExample"><svg><use href="#copy"/></svg>复制示例</button></div>
+    <p>在本机准备 <code>sample.pdf</code>，使用 Bash 运行以下命令。需要 curl、jq 和 Python 3。</p>
+    <pre id="example"></pre>
+    <h2>恢复与取件</h2>
+    <p>若提交响应丢失，带原幂等键请求 <code>GET /receipts/{mode}</code>。三种模式依次为 <code>parse</code>、<code>two-stage</code>、<code>images</code>。不要另建任务重复上传。</p>
+    <p>每隔 3 秒查询一次 <code>GET /tasks/{task_id}/status</code>。状态为 <code>SUCCESS</code> 后通过 <code>GET /tasks/{task_id}/result</code> 保存 JSON。收到 429 时按 Retry-After 等待。结果可能过期，请及时下载。</p>
+  </article>
+</section>
+</main>
+<dialog id="auth" aria-labelledby="authTitle">
+  <form id="authForm">
+    <div class="row"><h2 id="authTitle">连接 API Key</h2><button type="button" class="close" aria-label="关闭"><svg><use href="#x"/></svg></button></div>
+    <p class="note">使用项目专用密钥验证身份。密钥仅保留在当前页面，刷新或断开后清除。</p>
+    <label for="token">API Key</label>
+    <input id="token" type="password" autocomplete="off" required placeholder="粘贴密钥，无需 Bearer 前缀">
+    <p class="error" id="authError" role="alert"></p>
+    <button class="primary" id="verify">验证并连接</button>
+  </form>
+</dialog>
+<dialog id="query" aria-labelledby="queryTitle">
+  <form id="queryForm">
+    <div class="row"><h2 id="queryTitle">查询任务</h2><button type="button" class="close" aria-label="关闭"><svg><use href="#x"/></svg></button></div>
+    <p class="note">输入任务 ID，可继续跟踪进度或下载已完成的结果。</p>
+    <label for="taskId">任务 ID</label>
+    <input id="taskId" required autocomplete="off" placeholder="粘贴任务 ID">
+    <p id="queryError" class="error" role="alert"></p>
+    <button class="primary">查询</button>
+  </form>
+</dialog>
+<dialog id="disconnect" aria-labelledby="disconnectTitle">
+  <div class="row"><h2 id="disconnectTitle">断开连接？</h2><button class="close" aria-label="关闭"><svg><use href="#x"/></svg></button></div>
+  <p class="note">密钥和当前页面的任务记录将被清除，服务端任务会继续运行。请先复制需要的任务 ID。</p>
+  <button id="logout" class="primary">断开并清除</button>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

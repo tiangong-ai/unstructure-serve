@@ -18,6 +18,8 @@ lastReviewedCommit: 28c2c8587ffebf17ff9a934cef1d55eb463f0b81
 
 # 依赖与 Python 维护
 
+共享网关的静态工作台使用浏览器原生模块、Fetch、AbortSignal 和 Web Crypto，需要现代浏览器和 HTTPS，不加载第三方脚本或字体。可选的 Playwright 和 Chromium 仅用于 [开发验收](validation.md#文档工作台浏览器检查)，不加入应用依赖。
+
 ## SCI 普通 PDF 的独立解析环境
 
 在应用根目录执行以下步骤，保留原有 `.venv` 和模型目录。只在承接新版任务的 CPU 解析节点安装。

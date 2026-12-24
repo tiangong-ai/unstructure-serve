@@ -25,6 +25,12 @@ lastReviewedCommit: 28c2c8587ffebf17ff9a934cef1d55eb463f0b81
 
 所有 shell 命令在仓库根目录执行，文件示例使用相对路径。跨进程或容器的共享目录由部署配置决定，必须指向同一位置；本文不预设机器目录。
 
+## 可选的文档工作台
+
+已启用共享网关的环境可以通过 HTTPS 前置代理提供工作台。只把 `deploy/gateway-web/index.html` 映射为 `/`，其余五个文件 `app.js`、`api.js`、`style.css`、`mark.svg`、`papers.svg` 分别映射为同名的 `/web/` 资源，仅允许 GET 和 HEAD。不要开放目录或将其他路径回退为首页。静态内容不含凭证，限制脚本、样式、图片和连接为同源，禁止嵌入。保留现有 API 的 Bearer 验证、方法与路径限制。
+
+在隔离端口验证页面、鉴权和既有任务取件后，按同一版本整体切换静态文件和平滑重载前置代理。回退时只撤销静态映射或恢复原版本。不要变更集群身份、Redis、暂存目录或应用进程。
+
 ## 首次安装
 
 准备 Linux、NVIDIA 驱动及 Container Toolkit、Docker Compose 2.24.4+、PM2 和 uv。Compose 需要已注册的 nvidia runtime，三卡模板要求 GPU 0/1/2 可用，四卡模板要求 GPU 0/1/2/3 可用。Python 由 uv 管理，不替换操作系统 Python。
