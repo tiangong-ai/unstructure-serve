@@ -17,19 +17,28 @@ if (process.env.TIANGONG_PARSE_POOL === '1' && fs.existsSync(envPath)) {
     const env = require('node:util').parseEnv(raw);
     const count = Number(env.MINERU_PARSE_SLOTS);
     const threads = Number(env.MINERU_PARSE_POOL_THREADS);
-    if (!Number.isInteger(count) || count < 1 || count > 12 ||
+    if (!Number.isInteger(count) || count < 1 || count > 24 ||
         !Number.isInteger(threads) || threads < 1 || threads > 16) {
-      throw new Error('Expected 1–12 MINERU_PARSE_SLOTS and 1–16 MINERU_PARSE_POOL_THREADS');
+      throw new Error('Expected 1–24 MINERU_PARSE_SLOTS and 1–16 MINERU_PARSE_POOL_THREADS');
+    }
+    const vlmRaw = env.MINERU_MODEL_VLM_MAX_CONCURRENCY;
+    const vlmConc = vlmRaw !== undefined && vlmRaw !== '' ? Number(vlmRaw) : null;
+    if (vlmConc !== null && (!Number.isInteger(vlmConc) || vlmConc < 1 || vlmConc > 32)) {
+      throw new Error('Expected 1–32 MINERU_MODEL_VLM_MAX_CONCURRENCY');
     }
     const base = apps.find(app => app.name === 'celery-two-stage-parse');
     apps = apps.filter(app => !/^celery-two-stage-parse(-\d+)?$/.test(app.name));
     for (let i = 1; i <= count; i++) {
       const suffix = i === 1 ? '' : '-' + i;
+      const appEnv = { ...base.env, MINERU_INTRA_OP_NUM_THREADS: String(threads), MINERU_PARSE_SLOTS: String(count) };
+      if (vlmConc !== null) {
+        appEnv.MINERU_MODEL_VLM_MAX_CONCURRENCY = String(vlmConc);
+      }
       apps.push({
         ...base,
         name: base.name + suffix,
         args: base.args.replace('parse@%h', 'parse' + suffix + '@%h'),
-        env: { ...base.env, MINERU_INTRA_OP_NUM_THREADS: String(threads), MINERU_PARSE_SLOTS: String(count) },
+        env: appEnv,
       });
     }
   }
