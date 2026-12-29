@@ -83,7 +83,7 @@ GPUStack 应用可按主机配置共享解析池。使用 `deploy/manage.sh` 的
 | `src/services/vision_capacity.py` / `vision_health.py` | 本机共享容量、半开恢复、定时健康探测与本地状态查询 |
 | `src/services/vision_prompts.py` | 视觉提示词；原生 DOCX 图片使用严格 OCR |
 | `src/services/pdf_text_layer_reconcile.py` | 按同页 PDF 文本层修正 checkbox 状态 |
-| `src/utils/file_conversion.py` / `mineru_support.py` | Office 转 PDF 及本服务扩展名边界 |
+| `src/utils/file_conversion.py` / `file_validation.py` / `mineru_support.py` | Office/图片转 PDF、上传文件头魔数校验与 `InvalidInput` 分类、本服务扩展名边界 |
 | `src/utils/text_output.py` | 共享 Unicode 清理、TXT 拼接和视觉标记清理；不重复 UTF-8 编解码 |
 
 ## 解析合同
@@ -93,7 +93,7 @@ GPUStack 应用可按主机配置共享解析池。使用 `deploy/manage.sh` 的
 - `/mineru`、`/mineru_sci`、`/mineru_with_images` 和两个普通 `/task` 的 `chunk_type`、`return_txt` 是 **query 参数**；仅 `/two_stage/task` 将它们定义为 form。文档、curl 和脚本示例必须按真实 OpenAPI 编写。
 - 直接服务调用未指定档位时读取 `MINERU_DEFAULT_TIER`，再兼容旧 backend；两者均未配置时使用 `advanced`。旧映射：pipeline→basic、hybrid→standard、vlm→advanced。旧名称只影响档位，大模型推理仍走 Docker；不要重新引入本机引擎。
 - OCR 策略仍由 SDK `method=auto/txt/ocr` 或服务环境 `MINERU_DEFAULT_METHOD` 控制；HTTP/统一批量 CLI 不公开 ocr_mode，客户端设置该环境不会传给服务。问题页可在隔离 SDK 中对照 OCR，切换生产模式需排空并按 profile 边界重载，不据两页诊断全局强制 OCR。
-- PDF、受支持图片和 Office 转 PDF 清单才是服务输入边界；Markdown/TXT 拒绝。不要因上游新增格式而自动扩大接口范围。
+- PDF、受支持图片和 Office 转 PDF 清单才是服务输入边界；Markdown/TXT 拒绝。不要因上游新增格式而自动扩大接口范围。入口上传先按固定 4 KiB 头部只读校验非空及声明扩展名对应的文件头魔数（例如 `.pdf` 首 1024 字节须含 `%PDF-`、HTML 伪装成 PDF 或空文件返回 400），再写盘或入队；受支持图片（`.png/.jpg/.jpeg/.webp/.bmp/.tif/.tiff`）在解析前经 `file_conversion.py` 展平透明通道、按 EXIF 转正并转成 96 DPI（长边上限 A2 1684 pt）PDF 再送入 MinerU，避免上游 200 DPI 缩放导致密集表格漏检。隔离解析与 `job_store` 保留 `InvalidInput` 错误分类（含 MinerU `InvalidRequestError` 与损坏图片），与节点/运行故障区分。
 - `parse_doc()` 使用无状态 `mineru.parser.parse`，默认 PDF `page_range=all`。零基 start/end 转成一基范围，保留源页号；返回 `(content_list, artifact_dir, None)`。先通过公开 `ParseResult.save()` 保存 MiddleJson/图片，再渲染 V1 并补齐旧字段；图片引用缺失必须失败。MinerU 4.1 已移除原始 `model_output.json` 导出；保留 `dump_debug_intermediate` 参数以兼容调用，传 true 时明确警告但不伪造诊断文件，`log_debug_intermediate` 继续控制结构化产物的 debug 日志。
 - 所有解析档位、`/ready` 和持久执行 profile 共用 `mineru_service_full.get_mineru_config()`。先以不覆盖进程环境的方式读取 `.env`，再为缺失值设置 `MINERU_MODEL_SMALL_BACKEND=onnx`、`MINERU_MODEL_ONNX_DEVICE=cpu`，最后惰性调用上游 `get_config()` 并检查实际值。显式 `gpu`、`auto` 或 `torch` 不会被静默改写，而是在进入解析器前拒绝；SDK 被提前缓存为非 CPU 配置也必须拒绝。不要引入全局 GPU 自动探测、混合调度或重置上游私有配置缓存。
 - `img_caption/img_footnote`、chart/code/index/page_footnote 映射和 bbox 单位需保持下游兼容；同时写旧命名 `_content_list.json` 供诊断。异常继续冒泡，不返回空值伪装成功。解析结果为空时，仅对所选 PDF 页文本层累计至少 32 个非空白字符的情形抛错；空白页、无文本层扫描件和非 PDF 不按这个阈值误判。
@@ -162,7 +162,7 @@ GPUStack 应用可按主机配置共享解析池。使用 `deploy/manage.sh` 的
 - Compose 配置测试的临时 `--env-file` 须位于 Git 忽略的仓库 `output` 下并自动清理；Snap Docker 不可见宿主 pytest 默认 `/tmp`，不能据此误判模板配置失败。
 - PM2 API 为 `unstructured-gunicorn`，Gunicorn timeout/graceful-timeout 1900 秒。科研入口另有自己的 HTTP 等待窗口；具体超时以模板/运行环境为准。
 - 远程 AI 使用实际部署 `/openapi.json` 与 `/guides/ai-integration.md`，`/llms.txt` 仅为文档索引，不是 MCP。两个文档路由继承业务鉴权；FastAPI 自动 `/openapi.json`、`/docs`、`/redoc` 不自动继承业务 Depends 保护，需私有时由网关额外限制。索引链接保留 root_path 前缀，不链接调优文档。
-- `/health` 仅检查 API 存活；`/ready` 并行检查 MinerU VLM 端点的 `/health`，不可用返回 503，不检查 Redis/独立视觉模型，也不执行实际推理。通过 `/two_stage/queue_status` 及 Celery inspect 检查队列，按 task_id 查询任务状态，启用鉴权时带 Bearer。日志默认 INFO，httpx/httpcore 降到 WARNING，视觉提示词仅在显式 VISION_LOG_PROMPTS=true 时写 DEBUG，默认不输出上下文；Loguru 日志使用 `{}` 占位符，vLLM 重试日志记录尝试序号和异常类型，不附带上游响应正文；不输出密钥或完整 PM2 环境。
+- `/health` 仅检查 API 存活；`/ready` 并行检查 MinerU VLM 端点的 `/health` 及本机 `MINERU_MODEL_BASE_DIR/MinerU-4_models_onnx` 必需 ONNX/配置小模型文件存在且非空，任一不可用返回 503（不暴露本地路径或凭证），不检查 Redis/独立视觉模型，也不执行实际推理。通过 `/two_stage/queue_status` 及 Celery inspect 检查队列，按 task_id 查询任务状态，启用鉴权时带 Bearer。日志默认 INFO，httpx/httpcore 降到 WARNING，视觉提示词仅在显式 VISION_LOG_PROMPTS=true 时写 DEBUG，默认不输出上下文；Loguru 日志使用 `{}` 占位符，vLLM 重试日志记录尝试序号和异常类型，不附带上游响应正文；不输出密钥或完整 PM2 环境。
 - 维护先定位当前服务树和 active/reserved 任务，按具体任务清理。不要在日常说明中使用全局 PM2 删除、Redis flushdb 或无差别清空共享任务目录。
 
 - 统一批量 CLI 将进度日志写入 stderr、汇总 JSON 写入 stdout；需要文件日志时由调用方重定向。只有兼容 two-stage 脚本默认写入 output/logs，接受 TWO_STAGE_LOG_FILE。不要将兼容脚本的日志位置、6 个在途或 800 秒等待写成统一客户端默认值。

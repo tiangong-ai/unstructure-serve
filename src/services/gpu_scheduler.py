@@ -15,6 +15,7 @@ from threading import Event, Lock, Thread
 from typing import Any, Callable, Dict, List, Optional
 
 from src.services.content_projection import project_legacy_content
+from src.utils.file_validation import InvalidInputError, is_invalid_input_error
 from src.utils.text_output import build_plain_text
 
 _LINUX_PR_SET_PDEATHSIG = 1
@@ -167,7 +168,10 @@ def _run_child_job(publish, target, args, kwargs) -> None:
         data = target(*args, **kwargs)
         publish({"ok": True, "data": data})
     except Exception as exc:  # noqa: BLE001 - propagate failure info through queue
-        publish({"ok": False, "error": str(exc)})
+        payload = {"ok": False, "error": str(exc)}
+        if is_invalid_input_error(exc):
+            payload["error_kind"] = "InvalidInput"
+        publish(payload)
     finally:
         # The SDK's atexit hook runs after Python has stopped its executors.
         # Close this task's loaded VLM clients while their async runtime can
@@ -265,6 +269,8 @@ def run_isolated_call(target: Callable[..., Any], *args, hard_timeout: float, **
         message = outcome["message"]
         complete_message = True
         if not message.get("ok"):
+            if message.get("error_kind") == "InvalidInput":
+                raise InvalidInputError(message.get("error", "Invalid input"))
             raise RuntimeError(message.get("error", "Unknown parse error"))
         return message["data"]
     finally:

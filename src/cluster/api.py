@@ -12,6 +12,7 @@ from redis import RedisError
 
 from src.routers import mineru_task_router, mineru_with_images_task_router, two_stage_router
 from src.services.job_submission import request_backend
+from src.utils.file_validation import InvalidInputError, validate_upload_header
 from .access import resolver
 from .queue import Conflict, Full, Unavailable
 from .dispatch import Expired, Dispatcher
@@ -43,6 +44,10 @@ class Client:
         name = Path(upload.filename).name
         if not name or name in {".", ".."} or "\x00" in name or "\\" in name:
             raise HTTPException(422, "Invalid filename")
+        try:
+            validate_upload_header(upload, Path(name).suffix.lower())
+        except InvalidInputError as exc:
+            raise HTTPException(400, str(exc)) from None
         try:
             row = self.q.submit(self.name, mode, key, upload, name, options, self.policy["window"])
         except RedisError:

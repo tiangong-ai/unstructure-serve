@@ -46,6 +46,26 @@ def get_mineru_config():
     return config
 
 
+def check_local_onnx_models(config=None) -> bool:
+    """Verify required local CPU ONNX small-model files exist and are non-empty."""
+    from mineru.model.registry import MINERU_4_MODELS_ONNX
+
+    cfg = config or get_mineru_config()
+    if cfg.model.small_backend != "onnx":
+        return True
+    model_root = Path(cfg.model.base_dir) / MINERU_4_MODELS_ONNX.name
+    if not model_root.is_dir():
+        return False
+    for relative_path in MINERU_4_MODELS_ONNX.paths.values():
+        candidate = model_root / relative_path
+        try:
+            if not candidate.is_file() or candidate.stat().st_size <= 0:
+                return False
+        except OSError:
+            return False
+    return True
+
+
 def mineru_parse(*args, **kwargs):
     # Load .env before MinerU constructs its config singleton.
     from mineru.parser import parse

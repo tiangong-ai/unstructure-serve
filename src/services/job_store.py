@@ -17,6 +17,8 @@ from threading import Lock
 import time
 import uuid
 
+from src.utils.file_validation import is_invalid_input_error
+
 SHARED_PARSE_WORKFLOW = "shared-parse"
 _NAMESPACE = uuid.UUID("b1d26d74-2a41-46ad-a20a-d1322cc5a535")
 _fds = set()
@@ -307,6 +309,8 @@ def status(job_id):
         result["handoff"] = handoff["state"]
     if state == "FAILURE":
         result["error"] = record.get("error", "Task failed")
+        if record.get("error_kind"):
+            result["error_kind"] = record["error_kind"]
     if record.get("progress") is not None:
         result["progress"] = record["progress"]
     return result
@@ -376,12 +380,18 @@ def resume_job(job_id):
             publication="pending",
             handoff=None,
             error=None,
+            error_kind=None,
         )
 
 
 def fail_job(job_id, exc):
     if status(job_id)["state"] != "SUCCESS":
-        update_job(job_id, state="FAILURE", error=f"{type(exc).__name__}: {exc}")
+        updates = {"state": "FAILURE", "error": f"{type(exc).__name__}: {exc}"}
+        if is_invalid_input_error(exc):
+            updates["error_kind"] = "InvalidInput"
+        else:
+            updates["error_kind"] = None
+        update_job(job_id, **updates)
 
 
 def retention_timestamp(record):

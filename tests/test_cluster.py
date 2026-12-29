@@ -642,3 +642,119 @@ def test_cli_dispatcher_restart_with_accepted_work(lab, tmp_path):
         finally:
             _stop(children)
             q.db.close()
+
+
+@pytest.mark.parametrize("path", ["mineru", "mineru_with_images", "two_stage"])
+def test_gateway_rejects_mismatched_html_pdf_without_spooling(gateway, path):
+    q, _, _, jjj = gateway
+    resp = jjj.post(
+        f"/{path}/task",
+        files={"file": ("fake.pdf", b"<!DOCTYPE html><html>error</html>", "application/pdf")},
+        headers={"Idempotency-Key": f"bad-{path}"},
+        data={"tier": "advanced", "priority": "urgent"},
+    )
+    assert resp.status_code == 400
+    assert "HTML" in resp.json()["detail"]
+    assert list(q.root.glob("*/source")) == []
+    assert q.db.scard(q.prefix + "window:jjj") == 0
+
+
+def test_invalid_input_failure_does_not_failover(gateway, monkeypatch):
+    q, d, sci, _ = gateway
+    for n in d.nodes.nodes:
+        d.probe(n)
+    jid = post(sci, "bad-input").json()["task_id"]
+    job = d.advance(q.claim(d.healthy()))
+    client = d.nodes.client(job)
+    real_get = client.get
+
+    def fake_status(url, **kwargs):
+        if url.endswith("/status"):
+            return httpx.Response(
+                200,
+                json={
+                    "task_id": job["remote"],
+                    "state": "FAILURE",
+                    "stage": "parse",
+                    "error": "InvalidInputError: file_corrupted",
+                    "error_kind": "InvalidInput",
+                },
+                request=httpx.Request("GET", "http://node" + url),
+            )
+        return real_get(url, **kwargs)
+
+    monkeypatch.setattr(client, "get", fake_status)
+    done = d.advance(job)
+    assert done["state"] == "FAILURE"
+    assert done["error"] == "InvalidInput"
+    assert done["generation"] == 0
+    assert q.db.hlen(q.prefix + "active") == 0
+    assert job["node"] in d.healthy()
+
+
+def test_node_failure_reprobes_and_fails_over_once(gateway, monkeypatch):
+    from test_shared_parse_redis import _wait_until
+
+    q, d, sci, _ = gateway
+    for n in d.nodes.nodes:
+        d.probe(n)
+    jid = post(sci, "node-onnx-missing").json()["task_id"]
+    first = d.advance(q.claim(d.healthy()))
+    bad_node = first["node"]
+    bad_client = d.nodes.client(first)
+    real_get = bad_client.get
+
+    def broken_node_get(url, **kwargs):
+        if url == "/ready":
+            return httpx.Response(
+                503,
+                json={"status": "not_ready", "mineru_vlm": "healthy", "mineru_onnx": "missing"},
+                request=httpx.Request("GET", "http://node/ready"),
+            )
+        if url.endswith("/status"):
+            return httpx.Response(
+                200,
+                json={
+                    "task_id": first["remote"],
+                    "state": "FAILURE",
+                    "stage": "parse",
+                    "error": "FileNotFoundError: missing onnx",
+                },
+                request=httpx.Request("GET", "http://node" + url),
+            )
+        return real_get(url, **kwargs)
+
+    monkeypatch.setattr(bad_client, "get", broken_node_get)
+    retried = d.advance(first)
+    assert bad_node not in d.healthy()
+    assert retried["id"] == jid and retried["generation"] == 1 and retried["state"] == "PENDING"
+    second = d.advance(q.claim(d.healthy()))
+    assert second["node"] != bad_node
+    assert _wait_until(lambda: d.advance(q.get(jid))["state"] == "SUCCESS", 15)
+    assert sci.get("/tasks/" + jid + "/result").is_success
+
+    # A second NodeFailure on generation 1 must terminate instead of retrying forever.
+    jid2 = post(sci, "double-fail").json()["task_id"]
+    g1 = q.update(q.claim(d.healthy()), generation=1, remote=str(uuid4()))
+    c2 = d.nodes.client(g1)
+    real_get2 = c2.get
+
+    def always_fail(url, **kwargs):
+        if url.endswith("/status"):
+            return httpx.Response(
+                200,
+                json={
+                    "task_id": g1["remote"],
+                    "state": "FAILURE",
+                    "stage": "parse",
+                    "error": "RuntimeError: crashed",
+                },
+                request=httpx.Request("GET", "http://node" + url),
+            )
+        return real_get2(url, **kwargs)
+
+    monkeypatch.setattr(c2, "get", always_fail)
+    terminal = d.advance(g1)
+    assert terminal["state"] == "FAILURE"
+    assert terminal["error"] == "NodeFailure"
+    assert terminal["generation"] == 1

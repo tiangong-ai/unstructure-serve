@@ -91,7 +91,7 @@ def test_priority_mapping_preserves_existing_api_values(
 def test_key_reuse_with_different_input_or_tier_conflicts(client, publications, mode):
     original = post(client, mode)
     assert original.status_code == 200
-    assert post(client, mode, content=b"changed").status_code == 409
+    assert post(client, mode, content=b"%PDF-changed").status_code == 409
     assert post(client, mode, tier="basic").status_code == 409
     assert len(publications) == 1
 
@@ -122,11 +122,18 @@ def test_office_is_persisted_without_conversion_during_submission(
     monkeypatch.setattr(two_stage_router, "maybe_convert_to_pdf", never, raising=False)
     response = client.post(
         "/two_stage/task",
-        files={"file": ("office.docx", b"original-office-bytes", "application/octet-stream")},
+        files={
+            "file": (
+                "office.docx",
+                b"PK\x03\x04original-office-bytes",
+                "application/octet-stream",
+            )
+        },
     )
     assert response.status_code == 200
     assert (
-        job_store.source_path(response.json()["task_id"]).read_bytes() == b"original-office-bytes"
+        job_store.source_path(response.json()["task_id"]).read_bytes()
+        == b"PK\x03\x04original-office-bytes"
     )
 
 
@@ -295,3 +302,34 @@ def test_ordinary_celery_accepts_reference_and_uses_late_ack(monkeypatch, task):
     assert task.acks_late is True
     assert task.run(ref) == {"job_id": ref["job_id"], "stored_result": True}
     assert captured == [ref]
+
+
+@pytest.mark.parametrize("mode", ENDPOINTS)
+def test_mismatched_html_as_pdf_is_rejected_with_400_without_publication(
+    client, publications, mode
+):
+    response = post(
+        client,
+        mode,
+        content=b"<!DOCTYPE html><html><body>502 Error</body></html>",
+        key=f"bad-pdf-{mode}",
+    )
+    assert response.status_code == 400
+    assert "HTML" in response.json()["detail"]
+    assert publications == []
+
+
+def test_invalid_input_failure_exposes_error_kind_in_status(client, publications):
+    from src.utils.file_validation import InvalidInputError
+
+    job_id = post(client, "parse", key="invalid-input-kind").json()["task_id"]
+    job_store.fail_job(job_id, InvalidInputError("Corrupted PDF"))
+    status_resp = client.get(f"/tasks/{job_id}/status").json()
+    assert status_resp["state"] == "FAILURE"
+    assert status_resp["error_kind"] == "InvalidInput"
+
+    job_store.resume_job(job_id)
+    job_store.fail_job(job_id, RuntimeError("Transient node failure"))
+    status_after = client.get(f"/tasks/{job_id}/status").json()
+    assert status_after["state"] == "FAILURE"
+    assert "error_kind" not in status_after

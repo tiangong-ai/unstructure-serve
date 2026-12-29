@@ -123,7 +123,7 @@ MINERU_RUN_API_PDFS=1 MINERU_RUN_BATCH_PDFS=1 \
 | --- | --- | --- |
 | PM2 online | 启动命令或进程存活 | 模型已加载、队列有人正确消费 |
 | API `/health` | API 可响应 | 模型或队列就绪 |
-| API `/ready` | 配置的 MinerU 端点健康 | Redis、独立视觉模型或实际推理成功 |
+| API `/ready` | 配置的 MinerU VLM 端点健康且本机 CPU ONNX 必需小模型文件齐备 | Redis、独立视觉模型或实际推理成功 |
 | `inspect active_queues` | worker 消费的队列 | 已提交任务最终成功 |
 | `/two_stage/queue_status` | ready/unacked 数量 | 任务 ID 的最终状态或全部调度任务已清空 |
 | 实际 PDF 与 engine 计数 | 该样本的结果与请求分配 | 长期稳定性或千页容量 |

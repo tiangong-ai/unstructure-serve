@@ -8,6 +8,7 @@ from src.services.mineru_service_full import (
     _normalize_server_url_input,
     _server_urls_from_env,
     _vlm_config,
+    check_local_onnx_models,
     get_mineru_config,
 )
 from src.utils.response_utils import json_response, pretty_response_flag
@@ -21,14 +22,16 @@ async def health_check(pretty: bool = Depends(pretty_response_flag)):
     return json_response({"status": "healthy"}, pretty, status_code=status.HTTP_200_OK)
 
 
-@router.get("/ready", summary="API and MinerU VLM readiness")
+@router.get("/ready", summary="API, MinerU VLM, and local ONNX readiness")
 async def readiness_check(pretty: bool = Depends(pretty_response_flag)):
-    """Probe every configured VLM endpoint, without exposing URLs or credentials.
+    """Probe every configured VLM endpoint and verify local CPU ONNX small models.
 
-    This does not test Redis or the separate image-description service.
+    This does not expose URLs, local model paths, or credentials, and does not
+    test Redis or the separate image-description service.
     The endpoint pool has no failover, so every endpoint must be reachable.
     """
     config = get_mineru_config()
+    onnx_ready = check_local_onnx_models(config)
 
     urls = (
         _server_urls_from_env()
@@ -51,11 +54,13 @@ async def readiness_check(pretty: bool = Depends(pretty_response_flag)):
                 return False
 
         checks = await asyncio.gather(*(check(url) for url in urls))
-    ready = all(checks)
+    vlm_ready = all(checks)
+    ready = vlm_ready and onnx_ready
     return json_response(
         {
             "status": "ready" if ready else "not_ready",
-            "mineru_vlm": "healthy" if ready else "unavailable",
+            "mineru_vlm": "healthy" if vlm_ready else "unavailable",
+            "mineru_onnx": "healthy" if onnx_ready else "missing",
         },
         pretty,
         status_code=200 if ready else 503,

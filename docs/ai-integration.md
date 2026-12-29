@@ -73,7 +73,7 @@ ppt pptx pptm pps ppsx pot potx odp odt
 xls xlsx xlsm xlt xltx
 ```
 
-Markdown/TXT 不属于文档解析输入；不要因为上游 MinerU 支持更多格式就自动扩大本 API 的范围。Office 主结果先经 LibreOffice 转 PDF；排版和页码由转换结果决定。同步入口在解析前转换；三个异步入口保存原始文件后入队，在任务执行阶段转换。
+Markdown/TXT 不属于文档解析输入；不要因为上游 MinerU 支持更多格式就自动扩大本 API 的范围。入口在入队或解析前校验非空及文件头魔数，与声明扩展名不匹配（如 HTML 错误页存为 `.pdf`）时直接返回 HTTP 400。Office 主结果先经 LibreOffice 转 PDF；受支持图片在解析前按 96 DPI（长边上限 A2 1684 pt、透明背景铺白、多页 TIFF 保留全部帧）转为 PDF；排版和页码由转换结果决定。同步入口在解析前转换；三个异步入口保存原始文件后入队，在任务执行阶段转换。
 
 | 参数 | `/mineru`、`/mineru_with_images`、两个普通 `/task` | `/two_stage/task` | 语义 |
 | --- | --- | --- | --- |

@@ -168,7 +168,20 @@ class Dispatcher:
                 raise ValueError("Upstream status")
             fields = {k: body[k] for k in ("state", "stage", "progress", "handoff") if k in body}
             if body["state"] == "FAILURE":
-                fields["error"] = "NodeFailure"
+                if body.get("error_kind") == "InvalidInput":
+                    fields["error"] = "InvalidInput"
+                else:
+                    self.probe(node)
+                    if (
+                        self.nodes.failover
+                        and job["generation"] == 0
+                        and any(
+                            name != node and cfg.get(job["priority"], cfg["slots"])
+                            for name, cfg in self.healthy().items()
+                        )
+                    ):
+                        return q.retry(job, window=0, avoid=node)
+                    fields["error"] = "NodeFailure"
             if job.get("offline") or any(job.get(k) != v for k, v in fields.items()):
                 return q.update(job, offline=None, **fields)
             return job

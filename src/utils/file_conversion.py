@@ -12,6 +12,7 @@ from typing import Iterable, List, Set, Tuple
 from loguru import logger
 
 from src.utils import office_fonts
+from src.utils.file_validation import InvalidInputError
 
 # Common Office-style formats that LibreOffice can convert to PDF.
 CONVERTIBLE_OFFICE_EXTENSIONS: Set[str] = {
@@ -35,6 +36,23 @@ CONVERTIBLE_OFFICE_EXTENSIONS: Set[str] = {
     ".xlt",
     ".xltx",
 }
+
+# Image formats normalized to 96-DPI PDF pages before MinerU parsing so
+# dense web/table screenshots are not shrunk at MinerU's internal 200-DPI default.
+CONVERTIBLE_IMAGE_EXTENSIONS: Set[str] = {
+    ".png",
+    ".jpeg",
+    ".jpg",
+    ".webp",
+    ".bmp",
+    ".tif",
+    ".tiff",
+}
+
+DEFAULT_IMAGE_PDF_DPI = 96.0
+# Cap generated PDF page edge at A2 height (1684 pt, ~2x A4) so very high-res
+# scans do not produce oversized render canvases while screenshots stay at 96 DPI.
+MAX_IMAGE_PDF_EDGE_PT = 1684.0
 
 _LIBREOFFICE_BINARIES: Tuple[str, ...] = ("libreoffice", "soffice")
 
@@ -169,6 +187,78 @@ def _convert_once(
     return converted_pdf
 
 
+def _image_pdf_dpi(width: int, height: int) -> float:
+    max_edge = max(1, width, height)
+    min_dpi_for_cap = (max_edge * 72.0) / MAX_IMAGE_PDF_EDGE_PT
+    return max(DEFAULT_IMAGE_PDF_DPI, min_dpi_for_cap)
+
+
+def _prepare_image_frame(frame):
+    from PIL import Image, ImageOps
+
+    transposed = ImageOps.exif_transpose(frame) or frame
+    if transposed.mode == "P" and "transparency" in transposed.info:
+        transposed = transposed.convert("RGBA")
+    if transposed.mode in {"RGBA", "LA", "RGBa"}:
+        rgba = transposed.convert("RGBA")
+        background = Image.new("RGB", rgba.size, (255, 255, 255))
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        return background
+    if transposed.mode != "RGB":
+        return transposed.convert("RGB")
+    return transposed.copy()
+
+
+def convert_image_to_pdf(input_path: str) -> Tuple[str, List[str]]:
+    """Convert a single- or multi-frame image into a readable PDF for MinerU.
+
+    Returns a tuple of (converted_pdf_path, extra_cleanup_paths).
+    """
+    from PIL import Image, ImageSequence, UnidentifiedImageError
+
+    src = Path(input_path)
+    if not src.exists():
+        raise RuntimeError(f"Source file for conversion not found: {input_path}")
+
+    frames = []
+    try:
+        with Image.open(src) as image:
+            for frame in ImageSequence.Iterator(image):
+                frames.append(_prepare_image_frame(frame))
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise InvalidInputError(
+            f"Invalid or corrupted image file for '{src.suffix.lower() or 'image'}'."
+        ) from exc
+
+    if not frames:
+        raise InvalidInputError("Image file contains no decodable frames.")
+
+    resolution = _image_pdf_dpi(
+        max(frame.width for frame in frames),
+        max(frame.height for frame in frames),
+    )
+    fd, final_path = tempfile.mkstemp(prefix="mineru-image-", suffix=".pdf")
+    os.close(fd)
+    try:
+        save_kwargs = {
+            "format": "PDF",
+            "resolution": resolution,
+            "quality": 95,
+            "subsampling": 0,
+        }
+        if len(frames) > 1:
+            save_kwargs["save_all"] = True
+            save_kwargs["append_images"] = frames[1:]
+        frames[0].save(final_path, **save_kwargs)
+        return final_path, [final_path]
+    except Exception:
+        Path(final_path).unlink(missing_ok=True)
+        raise
+    finally:
+        for frame in frames:
+            frame.close()
+
+
 def maybe_convert_office_to_pdf(input_path: str, extension: str) -> Tuple[str, List[str]]:
     """
     Convert the given file to PDF if it is an Office document.
@@ -183,18 +273,24 @@ def maybe_convert_office_to_pdf(input_path: str, extension: str) -> Tuple[str, L
 
 def maybe_convert_to_pdf(input_path: str, extension: str) -> Tuple[str, List[str]]:
     """
-    Convert supported Office documents to PDF, leaving other formats untouched.
+    Convert supported Office documents and images to PDF, leaving PDFs untouched.
 
     Returns (path_to_use, extra_cleanup_paths list).
     """
     normalized_ext = _normalize_extension(extension)
     if normalized_ext in CONVERTIBLE_OFFICE_EXTENSIONS:
         return convert_office_document_to_pdf(input_path)
+    if normalized_ext in CONVERTIBLE_IMAGE_EXTENSIONS:
+        return convert_image_to_pdf(input_path)
     return input_path, []
 
 
 __all__ = [
+    "CONVERTIBLE_IMAGE_EXTENSIONS",
     "CONVERTIBLE_OFFICE_EXTENSIONS",
+    "DEFAULT_IMAGE_PDF_DPI",
+    "MAX_IMAGE_PDF_EDGE_PT",
+    "convert_image_to_pdf",
     "convert_office_document_to_pdf",
     "format_extension_list",
     "maybe_convert_office_to_pdf",

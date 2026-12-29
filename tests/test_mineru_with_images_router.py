@@ -63,7 +63,7 @@ def test_mineru_with_images_docx_return_txt_uses_native_docx_payload_txt(
         files={
             "file": (
                 "sample.docx",
-                b"fake-docx",
+                b"PK\x03\x04fake-docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },

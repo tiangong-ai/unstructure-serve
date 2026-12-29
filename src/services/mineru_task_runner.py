@@ -6,6 +6,7 @@ from loguru import logger
 from src.models.models import TextElementWithPageNum
 from src.services.gpu_scheduler import scheduler
 from src.utils.file_conversion import (
+    CONVERTIBLE_IMAGE_EXTENSIONS,
     CONVERTIBLE_OFFICE_EXTENSIONS,
     format_extension_list,
     maybe_convert_to_pdf,
@@ -15,6 +16,7 @@ from src.utils.mineru_support import mineru_supported_extensions
 from src.utils.text_output import build_plain_text
 
 SUPPORTED_EXTENSIONS = mineru_supported_extensions()
+CONVERTIBLE_TO_PDF_EXTENSIONS = CONVERTIBLE_OFFICE_EXTENSIONS | CONVERTIBLE_IMAGE_EXTENSIONS
 ACCEPTED_EXTENSIONS = SUPPORTED_EXTENSIONS | CONVERTIBLE_OFFICE_EXTENSIONS
 
 
@@ -121,7 +123,7 @@ def run_mineru_local_job(
             scheduler_options["vision_prompt"] = vision_prompt
 
     try:
-        if file_ext in CONVERTIBLE_OFFICE_EXTENSIONS:
+        if file_ext in CONVERTIBLE_TO_PDF_EXTENSIONS:
             processing_path, conversion_cleanup = maybe_convert_to_pdf(source_path, file_ext)
             cleanup_paths.update(conversion_cleanup)
 

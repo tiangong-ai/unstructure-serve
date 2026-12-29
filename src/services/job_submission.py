@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from src.services import job_store
+from src.utils.file_validation import InvalidInputError, validate_upload_header
 from src.utils.upload_io import persist_upload
 
 # Set only by the separate cluster ASGI application, scoped to one authenticated request.
@@ -52,9 +53,11 @@ def _publish(job_id):
 
 
 def _create_and_publish(upload, mode, options, idempotency_key):
-    # Keep the original filename in the fingerprint and move Office conversion
-    # into the durable execution stage. The upload copy is private and immutable.
+    # Keep the original filename in the fingerprint and move Office/image
+    # conversion into the durable execution stage. The upload copy is private
+    # and immutable.
     filename = Path(upload.filename).name
+    validate_upload_header(upload, Path(filename).suffix.lower())
     with tempfile.TemporaryDirectory(prefix="mineru-upload-") as temporary:
         source = Path(temporary) / filename
         persist_upload(upload, source)
@@ -72,6 +75,8 @@ async def submit_upload(upload, mode, options, idempotency_key):
         return await run_in_threadpool(_create_and_publish, upload, mode, options, idempotency_key)
     except job_store.JobConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except InvalidInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

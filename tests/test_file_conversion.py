@@ -149,3 +149,76 @@ def test_healthy_embedded_text_uses_original_and_process_local_fonts(tmp_path, m
     Path(path).unlink()
     assert calls == [str(src)]
     assert "FONTCONFIG_FILE" not in os.environ
+
+
+def test_convert_image_to_pdf_uses_96_dpi_for_table_screenshots(tmp_path):
+    from PIL import Image
+    import pypdfium2 as pdfium
+
+    src = tmp_path / "table.jpg"
+    Image.new("RGB", (981, 1147), (255, 255, 255)).save(src, format="JPEG", quality=92)
+
+    pdf_path, cleanup = file_conversion.maybe_convert_to_pdf(str(src), ".jpg")
+    try:
+        assert cleanup == [pdf_path]
+        assert pdf_path.endswith(".pdf")
+        with pdfium.PdfDocument(pdf_path) as doc:
+            assert len(doc) == 1
+            width_pt, height_pt = doc[0].get_size()
+            assert width_pt == pytest.approx(735.75, abs=0.5)
+            assert height_pt == pytest.approx(860.25, abs=0.5)
+    finally:
+        Path(pdf_path).unlink(missing_ok=True)
+
+
+def test_convert_image_to_pdf_flattens_rgba_and_preserves_multipage_tiff(tmp_path):
+    from PIL import Image
+    import pypdfium2 as pdfium
+
+    png = tmp_path / "transparent.png"
+    rgba = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+    rgba.save(png, format="PNG")
+    pdf_path, _ = file_conversion.convert_image_to_pdf(str(png))
+    try:
+        with pdfium.PdfDocument(pdf_path) as doc:
+            assert len(doc) == 1
+            rendered = doc[0].render(scale=1).to_pil().convert("RGB")
+            # Transparent pixels must flatten to white, not black.
+            assert rendered.getpixel((10, 10)) == (255, 255, 255)
+    finally:
+        Path(pdf_path).unlink(missing_ok=True)
+
+    tiff = tmp_path / "multi.tiff"
+    pages = [
+        Image.new("RGB", (300, 400), (250, 250, 250)),
+        Image.new("RGB", (300, 400), (240, 240, 240)),
+    ]
+    pages[0].save(tiff, format="TIFF", save_all=True, append_images=pages[1:])
+    tiff_pdf, _ = file_conversion.maybe_convert_to_pdf(str(tiff), ".tiff")
+    try:
+        with pdfium.PdfDocument(tiff_pdf) as doc:
+            assert len(doc) == 2
+    finally:
+        Path(tiff_pdf).unlink(missing_ok=True)
+
+
+def test_convert_image_to_pdf_caps_oversized_scans_and_rejects_corrupted_images(tmp_path):
+    from PIL import Image
+    import pypdfium2 as pdfium
+    from src.utils.file_validation import InvalidInputError
+
+    big = tmp_path / "scan.png"
+    Image.new("L", (4000, 6000), 255).save(big, format="PNG")
+    big_pdf, _ = file_conversion.convert_image_to_pdf(str(big))
+    try:
+        with pdfium.PdfDocument(big_pdf) as doc:
+            width_pt, height_pt = doc[0].get_size()
+            assert max(width_pt, height_pt) <= file_conversion.MAX_IMAGE_PDF_EDGE_PT + 1.0
+            assert width_pt == pytest.approx(1122.67, abs=2.0)
+    finally:
+        Path(big_pdf).unlink(missing_ok=True)
+
+    broken = tmp_path / "broken.jpg"
+    broken.write_bytes(b"\xff\xd8\xff\xe0truncated-jpeg-bytes")
+    with pytest.raises(InvalidInputError, match="corrupted image"):
+        file_conversion.convert_image_to_pdf(str(broken))

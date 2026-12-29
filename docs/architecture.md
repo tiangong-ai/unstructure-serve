@@ -46,9 +46,9 @@ flowchart LR
 - `parse_capacity.py` 在所有本机解析入口共享 Linux 文件锁容量。API worker 数量只改变 HTTP 容量；缺省解析上限仍为 3。不同机器/不共享锁目录的容器不受同一上限约束。
 - `content_projection.py` 统一 V1 内容到旧业务块的投影与文本组合；同步图片和 two-stage 通过各自的图片解析回调保留增强/筛选差异，调度器保持普通与科研入口的当前行为。它不负责 HTTP null 策略或任务状态。
 - `mineru_service_full.py` 是上游 SDK 适配层，保存资产后归一化业务字段、页码、阅读顺序与 checkbox；若解析为零块，仅在所选 PDF 页文本层明显非空时拒绝该结果，防止失败检查点被当成成功。新 MinerU 输出变化优先在此吸收。
-- 适配层统一 CPU ONNX 策略：先以 `.env` 补充已有进程环境，再为缺失值设置 onnx/cpu；`get_mineru_config()` 惰性读取并校验 SDK 配置。所有档位在解析器执行前经过此检查，`/ready` 和持久 profile 使用同一入口。显式 gpu/auto/torch 或提前缓存的非 CPU SDK 配置会被拒绝；不改写上游配置对象，不执行设备自动探测或小模型混合调度。大模型仍通过独立 vLLM 服务使用 GPU。
+- 适配层统一 CPU ONNX 策略：先以 `.env` 补充已有进程环境，再为缺失值设置 onnx/cpu；`get_mineru_config()` 惰性读取并校验 SDK 配置。所有档位在解析器执行前经过此检查，`/ready` 和持久 profile 使用同一入口；`/ready` 同时核对 `MinerU-4_models_onnx` 必需本地小模型文件存在且非空，缺失返回 503 且不泄露目录路径。显式 gpu/auto/torch 或提前缓存的非 CPU SDK 配置会被拒绝；不改写上游配置对象，不执行设备自动探测或小模型混合调度。大模型仍通过独立 vLLM 服务使用 GPU。
 - 公开 `ParseResult.save()` 保存 MiddleJson、渲染结果与图片资产，已经没有原始 `model_output.json`。旧 dump 参数仍可调用并给出不可用警告，log 参数控制结构化产物的 debug 日志；不能通过伪造原始诊断或跳过资产保存来维持旧行为。
-- Office 转换的执行位置不同：同步在解析前转换，三个持久异步入口均在隔离的 parse 阶段转换；图中为逻辑阶段，不能据此推定提交耗时。
+- Office 与图片转换的执行位置不同：同步在解析前转换，三个持久异步入口均在隔离的 parse 阶段转换；图中为逻辑阶段，不能据此推定提交耗时。上传入口在写盘/入队前只读前 4 KiB 校验扩展名与文件头魔数，不匹配或空文件直接返回 400；图片按 EXIF 转正、透明通道铺白并转为 96 DPI（长边不超 1684 pt）PDF 后送入 MinerU。隔离解析进程保留 `InvalidInput` 分类，便于网关区分客户端坏输入与节点故障。
 - Office 字体由转换子进程读取。带嵌入字体的 DOCX/DOCM 正文至少含 128 个基本或扩展 A 区汉字时，按汉字逐字计数，取 PDF 与原稿各字出现次数的较小值之和除以原稿汉字总数。低于 85% 在独立目录和 profile 中取消字体引用重试一次，仍低于阈值就拒绝送往 MinerU。检查的单个 XML 部件上限为 32 MiB，重试 ZIP 解压总量上限为 512 MiB。阈值只筛查严重漏字，隐藏文本、重复页眉和文本框会影响判断。
 - 三个异步入口把 `job_id/generation` 投入本节点的 `queue_parse_shared`，由 `shared_parse_app` 的 solo worker 执行 `shared_parse.parse_document`。Redis 用两档优先级，`urgent=0`、`normal=9`。每个 worker 并发 1、prefetch 1，解析 late ack。优先级以空闲 worker 领取消息为准，已领取的工作不会被中断。同步解析仍直接竞争文件锁，严格顺序测试应隔离同步流量；不同节点各自使用 broker/DB 和本地持久目录。
 - 公共解析生成 manifest 后按 mode 交接，普通后续组装或增强，two-stage 执行 dispatch/vision/merge。新后续任务必须验证并使用已有解析检查点，缺失或无效即失败，恢复重新通过公共队列。队列仅传任务与图片引用。two-stage 默认每波 32 张缺失图片，用 chord 触发下一波，任务内不等待其他 Celery 任务。独立图片模型的并发与解析槽位分开。

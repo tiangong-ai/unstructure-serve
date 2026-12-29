@@ -10,10 +10,12 @@ from src.models.models import ResponseWithPageNum, TextElementWithPageNum
 from src.services.gpu_scheduler import scheduler
 from src.utils.mineru_backend import MinerUTier
 from src.utils.file_conversion import (
+    CONVERTIBLE_IMAGE_EXTENSIONS,
     CONVERTIBLE_OFFICE_EXTENSIONS,
     format_extension_list,
     maybe_convert_to_pdf,
 )
+from src.utils.file_validation import InvalidInputError, validate_upload_header
 from src.utils.mineru_support import (
     mineru_supported_extensions,
 )
@@ -24,6 +26,7 @@ router = APIRouter()
 
 SUPPORTED_EXTENSIONS = mineru_supported_extensions()
 OFFICE_EXTENSIONS_STR = format_extension_list(CONVERTIBLE_OFFICE_EXTENSIONS)
+CONVERTIBLE_TO_PDF_EXTENSIONS = CONVERTIBLE_OFFICE_EXTENSIONS | CONVERTIBLE_IMAGE_EXTENSIONS
 ACCEPTED_EXTENSIONS = SUPPORTED_EXTENSIONS | CONVERTIBLE_OFFICE_EXTENSIONS
 ACCEPTED_EXTENSIONS_STR = format_extension_list(ACCEPTED_EXTENSIONS)
 PARSE_TIMEOUT = int(os.getenv("MINERU_SCI_TIMEOUT_SECONDS", "110"))
@@ -74,16 +77,27 @@ async def mineru(
             detail=f"Unsupported file type. Allowed types: {ACCEPTED_EXTENSIONS_STR}",
         )
 
+    try:
+        await run_in_threadpool(validate_upload_header, file, file_ext)
+    except InvalidInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     tmp_path = await run_in_threadpool(persist_upload, file, suffix=file_ext)
 
     conversion_cleanup: list[str] = []
     processing_path = tmp_path
 
-    if file_ext in CONVERTIBLE_OFFICE_EXTENSIONS:
+    if file_ext in CONVERTIBLE_TO_PDF_EXTENSIONS:
         try:
             processing_path, conversion_cleanup = await run_in_threadpool(
                 maybe_convert_to_pdf, tmp_path, file_ext
             )
+        except InvalidInputError as exc:
+            try:
+                os.unlink(tmp_path)
+            except Exception:
+                pass
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
             try:
                 os.unlink(tmp_path)
@@ -143,6 +157,8 @@ async def mineru(
         return await run_in_threadpool(json_response, response_model, pretty)
     except HTTPException:
         raise
+    except InvalidInputError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except TimeoutError as e:  # from hard timeout in worker layer
         raise HTTPException(status_code=504, detail=str(e))
     except Exception as e:
