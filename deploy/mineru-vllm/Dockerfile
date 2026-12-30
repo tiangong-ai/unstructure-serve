@@ -1,20 +1,17 @@
-# MinerU 4.1's CUDA 13 / Blackwell-compatible serving base.
-ARG VLLM_IMAGE=vllm/vllm-openai:v0.21.0
+# MinerU 4.5's CUDA 13.2 / Blackwell & Ada serving base (vLLM 0.35.0, Model Runner V2).
+ARG VLLM_IMAGE=vllm/vllm-openai:v0.35.0
 FROM ${VLLM_IMAGE}
-ARG VLLM_VERSION=0.21.0
-ARG FASTAPI_VERSION=0.141.1
-ARG STARLETTE_VERSION=1.7.0
+ARG VLLM_VERSION=0.35.0
+ARG MINERU_VERSION=4.5.7
+ARG DOCVORTEX_VERSION=0.11.3
+ARG MINERU_VL_UTILS_VERSION=2.1.2
 
-RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libcairo2-dev pkg-config \
-    && rm -rf /var/lib/apt/lists/*
-
-# Reuse the image's vLLM/Torch pair. The application SDK has a separate lockfile.
-# Instrumentator 8 supports the current Starlette router representation.
-RUN --mount=type=cache,target=/root/.cache/pip python3 -m pip install \
-    'mineru[torch]==4.1.4' 'docvortex==0.6.11' 'mineru-vl-utils==2.0.8' "fastapi==${FASTAPI_VERSION}" "starlette==${STARLETTE_VERSION}" \
-    'prometheus-fastapi-instrumentator==8.1.0' 'openai==2.54.0' 'pycairo==1.29.2' \
-    && python3 -m pip check \
-    && python3 -c "from importlib.metadata import version; assert version('mineru') == '4.1.4'; assert version('docvortex') == '0.6.11'; assert version('mineru-vl-utils') == '2.0.8'; assert version('vllm') == '${VLLM_VERSION}'"
+# Reuse the base image's vLLM/Torch/FlashInfer/FastAPI stack; pin only the MinerU serving packages.
+RUN uv pip install --system --no-cache --no-upgrade \
+    "mineru==${MINERU_VERSION}" \
+    "docvortex==${DOCVORTEX_VERSION}" \
+    "mineru-vl-utils==${MINERU_VL_UTILS_VERSION}" \
+    && python3 -c "from importlib.metadata import version; assert version('mineru') == '${MINERU_VERSION}'; assert version('docvortex') == '${DOCVORTEX_VERSION}'; assert version('mineru-vl-utils') == '${MINERU_VL_UTILS_VERSION}'; assert version('vllm') == '${VLLM_VERSION}'; from mineru_vl_utils import MinerULogitsProcessor; print(MinerULogitsProcessor)"
 
 ENV MINERU_HOME=/opt/mineru \
     MINERU_MODEL_SOURCE=modelscope \

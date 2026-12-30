@@ -61,3 +61,47 @@ def test_projection_preserves_legacy_evidence_and_omits_paths():
     assert result[2]["page_number"] == 2 and not result[2]["has_text"]
     assert result[-1]["has_text"]
     assert all("img_path" not in b for b in result)
+
+
+def test_unified_sci_parse_enforces_physical_pagination_and_wire_contract(monkeypatch, tmp_path):
+    from reportlab.pdfgen.canvas import Canvas
+    from src.services import mineru_service_full, sci_runner
+
+    source = tmp_path / "sci.pdf"
+    page = Canvas(str(source), pagesize=(400, 400))
+    page.drawString(20, 350, "SCI body line")
+    page.save()
+
+    out_dir = tmp_path / "out"
+    artifacts_dir = out_dir / "artifacts" / "advanced"
+
+    def fake_parse_doc(paths, target_dir, *, tier):
+        assert paths == [source.resolve()]
+        assert tier == "advanced"
+        artifacts_dir.mkdir(parents=True, exist_ok=True)
+        (artifacts_dir / "middle_json.json").write_text("{}", encoding="utf-8")
+        return (
+            [
+                {"type": "text", "text_level": 1, "text": "Intro", "page_idx": 0},
+                {"type": "text", "text": "Body", "page_idx": 0},
+            ],
+            str(artifacts_dir),
+            None,
+        )
+
+    monkeypatch.setattr(mineru_service_full, "parse_doc", fake_parse_doc)
+    monkeypatch.setenv("MINERU_LONG_PAGE_PAGINATION", "auto")
+    try:
+        sci_runner.parse_isolated(source, out_dir, backend="advanced")
+        raise AssertionError("Expected RuntimeError when pagination is not off")
+    except RuntimeError as exc:
+        assert "MINERU_LONG_PAGE_PAGINATION=off" in str(exc)
+
+    monkeypatch.setenv("MINERU_LONG_PAGE_PAGINATION", "off")
+    content, folder, txt = sci_runner.parse_isolated(source, out_dir, backend="advanced")
+    assert txt is None
+    assert folder == str(artifacts_dir.resolve())
+    rows = [b for b in project_structure(content) if b["text"].strip()]
+    assert sci_runner.PROFILE == "mineru-4.4.6/sci-v2"
+    assert [r["page_number"] for r in rows] == [1, 1]
+    assert all(r["type"] for r in rows)

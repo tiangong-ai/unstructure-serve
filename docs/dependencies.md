@@ -20,26 +20,11 @@ lastReviewedCommit: 28c2c8587ffebf17ff9a934cef1d55eb463f0b81
 
 共享网关的静态工作台使用浏览器原生模块、Fetch、AbortSignal 和 Web Crypto，需要现代浏览器和 HTTPS，不加载第三方脚本或字体。可选的 Playwright 和 Chromium 仅用于 [开发验收](validation.md#文档工作台浏览器检查)，不加入应用依赖。
 
-## SCI 普通 PDF 的独立解析环境
+## SCI 普通 PDF 的统一解析环境
 
-在应用根目录执行以下步骤，保留原有 `.venv` 和模型目录。只在承接新版任务的 CPU 解析节点安装。
+SCI 普通 PDF（`normal`、`parse`、`advanced`、`chunk_type=true`、`return_txt=true`，文件名为 `sci-v2-<实际文件 SHA256>.pdf`）已统一运行在主应用 `.venv`（MinerU 4.5.7、DocVortex 0.11.3、mineru-vl-utils 2.1.2）中，不再维护独立的 `.venv-sci446` 与双套 ONNX 模型目录。
 
-```bash
-uv venv --python .venv/bin/python .venv-sci446
-uv pip install --python .venv-sci446/bin/python -r deploy/sci446-requirements.txt
-uv pip check --python .venv-sci446/bin/python
-nice -n 18 ionice -c3 .venv-sci446/bin/python -I -B -m compileall -q -j 1 \
-  -x '/olefile/olefile2[.]py$' --invalidation-mode timestamp \
-  .venv-sci446/lib/python3.13/site-packages
-```
-
-**已部署双版本解析时，仅补缓存执行最后一条命令即可。** 每份新版 PDF 在独立解释器内处理。`-B` 允许读取已有缓存。专用环境重建或依赖改变后重新编译，保留默认应用环境、解释器启动参数和模型目录。排除 olefile 包内仅 Python 2 可用的旧文件。不要对整个应用目录、默认虚拟环境或共享 Python 安装运行此命令。
-
-使用专用解释器运行 `-B -v -c 'from mineru.backend.analysis.pdf import pipeline'`，在本机确认依赖从匹配的 pyc 加载。抽查新任务的版本、页码和合并结果。比较相同时长的原 PDF 页数、提交至完成时间、云端暂存和失败状态。仅更新缓存无需重启 API、Celery、模型或提交回收进程。回退时只删除本次新建且摘要仍匹配的缓存，保留其他缓存和源文件。
-
-首次部署或更新应用代码时，逐个停止领取任务并等在途任务结束后再重载相关合并和解析进程。PM2 的等待超时不能保护正在执行的隔离子进程。先验证两页 PDF、表格、原页码与结果重读，再允许 SCI 提交端启用新任务。仅 normal、parse、advanced、chunk_type 和 return_txt 均开启、文件名为 `sci-v2-<实际文件 SHA256>.pdf` 时选择独立解释器。该约定用于版本选择，鉴权和配额仍由网关处理。urgent 和普通旧文件名继续走默认环境。
-
-独立进程校验 MinerU 4.4.6、DocVortex 0.8.13 和 mineru-vl-utils 2.0.9，关闭长页分页，复用现有 GPUStack 和解析槽位。通过原始结果下载接口读取 `sci_profile=mineru-4.4.6/sci-v2`、页码、类型和来源序号。旧轮询序列化会丢弃扩展字段。版本或正文校验失败时保留错误，不自动降级。回退先停发新标记，所有已标记任务及其重试结束前保留双版本读取和执行能力。
+主应用默认强制 `MINERU_LONG_PAGE_PAGINATION=off`，`sci_runner.parse_isolated` 在执行前显式校验该开关并在解析后追加 `preserve_image_rows`，继续输出下游 `sci-backfill` 约定的 `sci_profile=mineru-4.4.6/sci-v2` 兼容信封、单调页码、类型和来源序号；实际运行包版本由 `durable_pipeline._execution_profile()` 如实记录用于检查点隔离。
 
 [隔离集群](cluster.md) 复用应用已有的 Redis、Celery 和 HTTPX 依赖。执行 `uv sync --locked --group dev`，实验回归需要 PATH 中的 redis-server。运行时分别配置网关 Redis 命名空间和各节点的独立 Celery 队列。
 
@@ -51,8 +36,8 @@ nice -n 18 ionice -c3 .venv-sci446/bin/python -I -B -m compileall -q -j 1 \
 
 | 环境 | 当前约定 | 验证方式 |
 | --- | --- | --- |
-| 应用 | Python 3.13.15、MinerU 4.2.3 基础包、DocVortex 0.6.24、mineru-vl-utils 2.0.9、CPU ONNX；Linux 应用不安装 Torch/vLLM | `uv sync --locked --group dev --check`、`uv pip check` |
-| Docker 模型 | 模板缺省 vLLM 0.21.0 配套的 Torch/CUDA，新镜像安装 MinerU 4.1.4、DocVortex 0.6.11 与 mineru-vl-utils 2.0.8；GPUStack 示例使用 vLLM 0.28.0 | 构建中的 `pip check`、容器 CUDA 计算及真实 PDF |
+| 应用 | Python 3.13.15、MinerU 4.5.7 基础包、DocVortex 0.11.3、mineru-vl-utils 2.1.2、CPU ONNX（`MinerU-4.5_models_onnx`）、`MINERU_LONG_PAGE_PAGINATION=off`；Linux 应用不安装 Torch/vLLM | `uv sync --locked --group dev --check`、`uv pip check` |
+| Docker 模型 | vLLM 0.35.0（CUDA 13.2 / Model Runner V2 / Torch 2.14.0+cu132）搭配 MinerU 4.5.7、DocVortex 0.11.3 与 mineru-vl-utils 2.1.2（GPUStack 自定义后端 `4.5.7-vllm0.35.0-custom`） | 构建导入校验、容器 CUDA 计算、24 项基准门禁及真实 PDF |
 | 系统工具 | LibreOffice、Fontconfig、Noto CJK、Poppler、Pandoc 等 | [字体配置](mineru_4_upgrade_usage.md#office-字体)与 Office 回归，pdftotext 用于中文嵌入字体校验 |
 
 四档质量是解析选项，不是安装 extras。CPU ONNX 加 Docker VLM 的应用使用基础 `mineru`；不要为了 `flash/basic/standard/advanced` 安装包含本地模型引擎的 extra。`uv.lock` 可能含其他操作系统的条件依赖，不能只搜索锁文件中的包名来判断本机是否安装。

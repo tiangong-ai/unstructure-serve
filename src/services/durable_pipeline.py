@@ -82,12 +82,14 @@ def _execution_profile(record):
         # Vision version 2 adds an explicit per-image marker for unusable content.
         "version": 1 if record["mode"] == "parse" else 2,
         "mineru": version("mineru"),
+        "mineru_vl_utils": version("mineru-vl-utils"),
         "docvortex": version("docvortex"),
         "tier": resolve_tier(options.get("backend")),
         "parse_model": config.model.vlm.model,
         "small_backend": config.model.small_backend,
         "onnx_device": config.model.onnx_device,
         "ocr_mode": mineru_service_full._env_default_method(),
+        "long_page_pagination": os.getenv("MINERU_LONG_PAGE_PAGINATION", "off"),
         "parse_endpoints_sha256": _value_digest(
             mineru_service_full._server_urls_from_env()
             or mineru_service_full._normalize_server_url_input(config.model.vlm.server_url)
@@ -99,7 +101,6 @@ def _execution_profile(record):
         "model_revision": os.getenv("MINERU_EXECUTION_PROFILE_REVISION", ""),
     }
     if sci_runner.selected(record):
-        details.update(sci_runner.VERSIONS)
         details.update(sci_profile=sci_runner.PROFILE, long_page_pagination="off")
     if record["mode"] != "parse":
         provider, model = vision_service._normalize_request_overrides(

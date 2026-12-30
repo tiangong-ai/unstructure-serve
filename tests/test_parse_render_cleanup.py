@@ -102,6 +102,11 @@ def test_task_publishes_once_before_sdk_and_render_cleanup(
         "docvortex.document.pdf.images",
         SimpleNamespace(shutdown_pdf_render_executor=lambda: events.append("renderer")),
     )
+    monkeypatch.setitem(
+        sys.modules,
+        "docvortex.document.pdf.render_session",
+        SimpleNamespace(shutdown_pdf_render_sessions=lambda: events.append("render_sessions")),
+    )
 
     def parse():
         if parse_fails:
@@ -119,7 +124,7 @@ def test_task_publishes_once_before_sdk_and_render_cleanup(
         else {"ok": True, "data": {"result": "complete"}}
     )
     assert messages == [expected]
-    assert events == ["publish", "sdk", "renderer"]
+    assert events == ["publish", "sdk", "renderer", "render_sessions"]
     assert "private upstream response" not in caplog.text
     assert ("MinerU runtime cleanup failed" in caplog.text) is sdk_cleanup_fails
 
@@ -130,6 +135,7 @@ def test_unloaded_sdk_is_not_imported_for_cleanup(monkeypatch):
     scheduler = importlib.import_module("src.services.gpu_scheduler")
     monkeypatch.setattr(scheduler, "_configure_parse_child_process", lambda: None)
     monkeypatch.delitem(sys.modules, "mineru.model.vlm.runtime", raising=False)
+    monkeypatch.delitem(sys.modules, "docvortex.document.pdf.render_session", raising=False)
     original_import = builtins.__import__
     events = []
     monkeypatch.setitem(
@@ -140,12 +146,14 @@ def test_unloaded_sdk_is_not_imported_for_cleanup(monkeypatch):
 
     def guarded_import(name, *args, **kwargs):
         assert not name.startswith("mineru"), "An unused VLM runtime must not be initialized"
+        assert name != "docvortex.document.pdf.render_session"
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
     scheduler._run_child_job(lambda message: events.append(message), lambda: "done", (), {})
     assert events == [{"ok": True, "data": "done"}, "renderer"]
     assert "mineru.model.vlm.runtime" not in sys.modules
+    assert "docvortex.document.pdf.render_session" not in sys.modules
 
 
 @pytest.mark.parametrize("parse_fails", [False, True])

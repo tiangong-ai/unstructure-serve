@@ -9,8 +9,12 @@ def _populate_onnx_models(base_dir: Path) -> Path:
     root = base_dir / MINERU_4_MODELS_ONNX.name
     for relative_path in MINERU_4_MODELS_ONNX.paths.values():
         target = root / relative_path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(b"ok")
+        if "." not in Path(relative_path).name:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "weights.data").write_bytes(b"ok")
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"ok")
     return root
 
 
@@ -147,3 +151,29 @@ def test_ready_returns_503_when_local_onnx_models_are_missing(
     }
     assert "private-onnx-models" not in response.text
     assert client.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize("failure_mode", ["empty_dir", "empty_nested_file"])
+def test_ready_rejects_empty_model_directory_entry(
+    client, monkeypatch, populated_onnx_base_dir, failure_mode
+):
+    import shutil
+    import httpx
+    from mineru.model.registry import MINERU_4_MODELS_ONNX
+    from src.routers import health_router
+
+    async def healthy_vlm(self, url, **kwargs):
+        return httpx.Response(200, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(health_router.httpx.AsyncClient, "get", healthy_vlm)
+    onnx_root = populated_onnx_base_dir / MINERU_4_MODELS_ONNX.name
+    mfr_dir = onnx_root / MINERU_4_MODELS_ONNX.paths["pp_formulanet_plus_m"]
+    assert mfr_dir.is_dir()
+    if failure_mode == "empty_dir":
+        shutil.rmtree(mfr_dir)
+        mfr_dir.mkdir(parents=True)
+    else:
+        (mfr_dir / "weights.data").write_bytes(b"")
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["mineru_onnx"] == "missing"

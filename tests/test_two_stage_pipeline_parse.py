@@ -22,7 +22,7 @@ def test_parse_doc_saves_and_renders_sdk_result(monkeypatch, tmp_path):
     result = ParseResult.from_dict(
         {
             "schema": "docvortex.middle",
-            "schema_version": "2.0",
+            "schema_version": "2.1",
             "metadata": {"file_suffix": "pdf", "producer": {"name": "mineru", "version": "4.0.0"}},
             "extensions": {"mineru": {"tier": "flash", "parse_mode": "txt"}},
             "pages": [

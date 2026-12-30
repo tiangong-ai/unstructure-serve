@@ -1,13 +1,11 @@
 services:
   mineru-vlm:
-    image: tiangong/mineru-vlm:${MINERU_DOCKER_IMAGE_TAG:-4.1.4-dv0.6.11-vllm0.21.0}
+    image: tiangong/mineru-vlm:${MINERU_DOCKER_IMAGE_TAG:-4.5.7-dv0.11.3-vllm0.35.0}
     build:
       context: .
       args:
-        VLLM_IMAGE: ${MINERU_DOCKER_BASE_IMAGE:-vllm/vllm-openai:v0.21.0}
-        VLLM_VERSION: ${MINERU_DOCKER_VLLM_VERSION:-0.21.0}
-        FASTAPI_VERSION: ${MINERU_DOCKER_FASTAPI_VERSION:-0.141.1}
-        STARLETTE_VERSION: ${MINERU_DOCKER_STARLETTE_VERSION:-1.7.0}
+        VLLM_IMAGE: ${MINERU_DOCKER_BASE_IMAGE:-vllm/vllm-openai:v0.35.0}
+        VLLM_VERSION: ${MINERU_DOCKER_VLLM_VERSION:-0.35.0}
     restart: unless-stopped
     runtime: nvidia
     # Snap's boot-time CDI scan can run before UVM nodes are created.

@@ -16,7 +16,7 @@ def sdk(monkeypatch):
     calls = []
     payload = {
         "schema": "docvortex.middle",
-        "schema_version": "2.0",
+        "schema_version": "2.1",
         "metadata": {"file_suffix": "pdf", "producer": {"name": "mineru", "version": "4.0.0"}},
         "extensions": {"mineru": {"tier": "standard", "parse_mode": "txt"}},
         "pages": [{"page_idx": 10, "blocks": []}],
@@ -157,7 +157,7 @@ def test_legacy_debug_option_preserves_supported_artifacts(monkeypatch, tmp_path
     result = ParseResult.from_dict(
         {
             "schema": "docvortex.middle",
-            "schema_version": "2.0",
+            "schema_version": "2.1",
             "metadata": metadata,
             "extensions": {"mineru": {"tier": "flash", "parse_mode": "txt"}},
             "pages": [{"page_idx": 0, "blocks": []}],

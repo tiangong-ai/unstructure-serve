@@ -197,6 +197,15 @@ def _run_child_job(publish, target, args, kwargs) -> None:
                     "PDF render cleanup failed (%s); watchdog will finish cleanup",
                     type(exc).__name__,
                 )
+        render_session = sys.modules.get("docvortex.document.pdf.render_session")
+        if render_session is not None:
+            try:
+                render_session.shutdown_pdf_render_sessions()
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "PDF render session cleanup failed (%s); watchdog will finish cleanup",
+                    type(exc).__name__,
+                )
 
 
 def _pipe_child(sender, receiver, target, args, kwargs) -> None:

@@ -1,16 +1,14 @@
-"""Dedicated SDK for normal SCI PDF jobs. Never load the two SDKs together."""
+"""SCI PDF parsing profile running inside the unified main application SDK."""
 
 from collections import Counter
-from importlib.metadata import version
-import json
 import os
 from pathlib import Path
 import re
-import subprocess
-import sys
 
+# Wire-compatibility envelope identifier checked by downstream sci-backfill
+# (internal/artifact/artifact.go: Structured). Runtime package versions are
+# recorded separately in durable_pipeline._execution_profile().
 PROFILE = "mineru-4.4.6/sci-v2"
-VERSIONS = {"mineru": "4.4.6", "docvortex": "0.8.13", "mineru-vl-utils": "2.0.9"}
 
 
 def selected(record):
@@ -28,36 +26,23 @@ def selected(record):
 
 
 def parse_isolated(source, output, *, backend):
-    # This runs inside the existing supervised parse process group.
+    """Parse an SCI PDF inside the supervised parse process with physical pagination."""
     if backend != "advanced":
         raise ValueError("Invalid SCI tier")
-    project = Path(__file__).resolve().parents[2]
-    python = project / ".venv-sci446/bin/python"
-    output = Path(output).resolve()
-    env = os.environ.copy()
-    for name in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV"):
-        env.pop(name, None)
-    env.update(MINERU_LONG_PAGE_PAGINATION="off", PYTHONNOUSERSITE="1")
-    subprocess.run(
-        [
-            str(python),
-            "-B",
-            "-m",
-            "src.services.sci_runner",
-            str(Path(source).resolve()),
-            str(output),
-        ],
-        cwd=project,
-        env=env,
-        check=True,
-    )
-    result = json.loads((output / "sci446.json").read_bytes())
-    if result["versions"] != VERSIONS:
-        raise RuntimeError("Invalid SCI SDK")
-    folder = (output / result["directory"]).resolve()
-    if not folder.is_relative_to(output) or not (folder / "middle_json.json").is_file():
+    from src.services.mineru_service_full import parse_doc
+
+    if os.environ.get("MINERU_LONG_PAGE_PAGINATION") != "off":
+        raise RuntimeError("SCI parse requires MINERU_LONG_PAGE_PAGINATION=off")
+    source_path = Path(source).resolve()
+    output_dir = Path(output).resolve()
+    content, folder, _ = parse_doc([source_path], output_dir / "artifacts", tier="advanced")
+    if not content:
+        raise ValueError("No structured evidence")
+    content = preserve_image_rows(source_path, content)
+    folder_path = Path(folder).resolve()
+    if not folder_path.is_relative_to(output_dir) or not (folder_path / "middle_json.json").is_file():
         raise RuntimeError("Invalid SCI artifacts")
-    return result["content"], str(folder), None
+    return content, str(folder_path), None
 
 
 def _missing_rows(text, caption):
@@ -114,21 +99,3 @@ def preserve_image_rows(source, content):
                     )
                 )
     return result
-
-
-def main(source, output):
-    actual = {name: version(name) for name in VERSIONS}
-    if actual != VERSIONS or os.environ.get("MINERU_LONG_PAGE_PAGINATION") != "off":
-        raise RuntimeError("SCI SDK or physical page profile mismatch")
-    from src.services.mineru_service_full import parse_doc
-
-    content, folder, _ = parse_doc([source], output / "artifacts", tier="advanced")
-    if not content:
-        raise ValueError("No structured evidence")
-    content = preserve_image_rows(source, content)
-    result = dict(versions=actual, directory=str(Path(folder).relative_to(output)), content=content)
-    (output / "sci446.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf8")
-
-
-if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))

@@ -30,6 +30,7 @@ _SERVER_URL_CYCLE = None
 load_dotenv()
 os.environ.setdefault("MINERU_MODEL_SMALL_BACKEND", "onnx")
 os.environ.setdefault("MINERU_MODEL_ONNX_DEVICE", "cpu")
+os.environ.setdefault("MINERU_LONG_PAGE_PAGINATION", "off")
 
 
 def get_mineru_config():
@@ -59,7 +60,14 @@ def check_local_onnx_models(config=None) -> bool:
     for relative_path in MINERU_4_MODELS_ONNX.paths.values():
         candidate = model_root / relative_path
         try:
-            if not candidate.is_file() or candidate.stat().st_size <= 0:
+            if candidate.is_file():
+                if candidate.stat().st_size <= 0:
+                    return False
+            elif candidate.is_dir():
+                files = [item for item in candidate.rglob("*") if item.is_file()]
+                if not files or any(item.stat().st_size <= 0 for item in files):
+                    return False
+            else:
                 return False
         except OSError:
             return False
